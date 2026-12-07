@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Streamixy</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #06080c;
+      color: #f3f6fa;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .app {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: 16px 26px;
+      gap: 12px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #19202b;
+      padding-bottom: 8px;
+    }
+
+    .brand {
+      font-size: 18px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    .meta-top {
+      font-size: 13px;
+      color: #8c99ab;
+    }
+
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 33% 67%;
+      gap: 22px;
+      min-height: 0;
+    }
+
+    .left-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-height: 0;
+    }
+
+    .poster-box {
+      width: 100%;
+      height: 250px;
+      flex: 0 0 auto;
+      border-radius: 7px;
+      overflow: hidden;
+      background: #0e131b;
+      border: 1px solid #1d2633;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .poster-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .poster-placeholder {
+      color: #6b788a;
+      font-size: 13px;
+      text-align: center;
+      padding: 10px;
+    }
+
+    .info-card {
+      background: #0e131b;
+      border: 1px solid #1e2836;
+      border-radius: 7px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .info-card h2 {
+      font-size: 20px;
+      color: #ffffff;
+    }
+
+    .info-line {
+      font-size: 13px;
+      color: #9fb0c7;
+      line-height: 1.45;
+    }
+
+    .details-box {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-height: 0;
+    }
+
+    .item-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffffff;
+      line-height: 1.3;
+    }
+
+    .item-sub {
+      font-size: 12px;
+      color: #f5b942;
+      font-weight: 600;
+    }
+
+    .item-story {
+      font-size: 12px;
+      color: #b8c4d4;
+      line-height: 1.42;
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .right-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      overflow-y: auto;
+      padding-left: 4px;
+    }
+
+    .row-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 13px;
+      border-radius: 5px;
+      background: #0d1219;
+      border: 1px solid #171f29;
+      font-size: 13.5px;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+
+    .row-item.focused {
+      background: #f3f6fa;
+      color: #06080c;
+      border-color: #ffffff;
+      font-weight: 700;
+    }
+
+    .row-item.focused .row-meta {
+      color: #2b3648;
+    }
+
+    .row-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 74%;
+    }
+
+    .row-meta {
+      font-size: 11.5px;
+      color: #93a1b5;
+      white-space: nowrap;
+    }
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #798698;
+      border-top: 1px solid #141a23;
+      padding-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="brand" id="headerTitle">Streamixy • قائمة المصادر</div>
+      <div class="meta-top">↑ ↓ تنقل • OK دخول • BACK رجوع</div>
+    </div>
+
+    <div class="workspace">
+      <div class="left-panel" id="leftPanel"></div>
+      <div class="right-panel" id="rightPanel"></div>
+    </div>
+
+    <div class="footer">
+      <span id="statusBar">Streamixy جاهز</span>
+      <span id="clockLabel"></span>
+    </div>
+  </div>
+
+  <!-- ملفات المصادر تقدر تزيدها هنا أو تحقنها من التحديثات -->
+  <!-- مثال: <script src="sources/akwam.js"></script> -->
+  <script>
+    const DEMO_POSTER = "https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg";
+
+    function createDemoProvider(cfg) {
+      return {
+        id: cfg.id,
+        name: cfg.name,
+        shortName: cfg.shortName,
+        status: cfg.status,
+        content: cfg.content,
+        speed: cfg.speed,
+        desc: cfg.desc,
+        async getSections() {
+          return cfg.sections;
+        },
+        async getItems(section) {
+          return Array.from({ length: 11 }, (_, idx) => {
+            const n = idx + 1;
+            return {
+              title: `${section.title} — عنصر ${n} (2025)`,
+              quality: n % 2 === 0 ? "1080p" : "720p",
+              rating: `${(6.3 + (n % 32) * 0.1).toFixed(1)} ★`,
+              genre: `${cfg.shortName} • ${section.title}`,
+              poster: n === 1 ? DEMO_POSTER : "",
+              story: `تفاصيل العنصر ${n} داخل قسم ${section.title} من مصدر ${cfg.shortName}.`,
+              streams: [
+                { server: `${cfg.shortName} • سيرفر 1`, url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4" },
+                { server: `${cfg.shortName} • سيرفر 2`, url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4" }
+              ]
+            };
+          });
+        },
+        async getStreams(item) {
+          return item.streams || [];
+        }
+      };
+    }
+
+    // كيبقى هنا غير سجل المصادر (Providers Registry) بلا أقسام ثابتة في index.html
+    window.StreamixySources = window.StreamixySources || {
+      akwam: createDemoProvider({
+        id: "akwam",
+        name: "(المصدر الرئيسي) أكوام • Akwam",
+        shortName: "أكوام • AKWAM",
+        status: "متصل • سريع",
+        content: "أقسام مصدر أكوام الخاصة",
+        speed: "عالية • بدون إعلانات",
+        desc: "المصدر الأول؛ أقسامه كتيجي من مصدر Akwam نفسه.",
+        sections: [
+          { id: "ak-movies-ar", title: "أفلام عربية" },
+          { id: "ak-movies-en", title: "أفلام أجنبية" },
+          { id: "ak-series", title: "مسلسلات" },
+          { id: "ak-shows", title: "تلفزيون" }
+        ]
+      }),
+      faselhd: createDemoProvider({
+        id: "faselhd",
+        name: "فاصل إعلاني • FaselHD",
+        shortName: "فاصل إعلاني • FaselHD",
+        status: "متصل • سريع",
+        content: "أقسام مصدر FaselHD الخاصة",
+        speed: "عالية • بدون إعلانات",
+        desc: "أقسامه كتيجي من مصدر FaselHD نفسه.",
+        sections: [
+          { id: "fh-movies", title: "الأفلام" },
+          { id: "fh-series", title: "المسلسلات" },
+          { id: "fh-anime", title: "الأنمي" }
+        ]
+      }),
+      arabseed: createDemoProvider({
+        id: "arabseed",
+        name: "عرب سيد • ArabSeed",
+        shortName: "عرب سيد • ArabSeed",
+        status: "متصل",
+        content: "أقسام مصدر ArabSeed الخاصة",
+        speed: "جيدة • بدون إعلانات",
+        desc: "أقسامه كتيجي من مصدر ArabSeed نفسه.",
+        sections: [
+          { id: "as-movies", title: "أفلام" },
+          { id: "as-series", title: "مسلسلات" },
+          { id: "as-ramadan", title: "مسلسلات رمضان" }
+        ]
+      }),
+      topcinema: createDemoProvider({
+        id: "topcinema",
+        name: "توب سينما • TopCinema",
+        shortName: "توب سينما • TopCinema",
+        status: "متصل",
+        content: "أقسام مصدر TopCinema الخاصة",
+        speed: "جيدة • بدون إعلانات",
+        desc: "أقسامه كتيجي من مصدر TopCinema نفسه.",
+        sections: [
+          { id: "tc-movies", title: "أفلام" },
+          { id: "tc-series", title: "مسلسلات" }
+        ]
+      })
+    };
+
+    const state = {
+      screen: "sources", // "sources" | "sections" | "items" | "servers"
+      source: null,
+      sections: [],
+      section: null,
+      items: [],
+      item: null,
+      streams: [],
+      index: 0,
+      loading: false
+    };
+
+    function getSourceList() {
+      const list = Object.values(window.StreamixySources || {});
+      list.push({
+        id: "__update__",
+        name: "التحقق من التحديثات • fagmixy/streamixy",
+        shortName: "تحديث Streamixy",
+        status: "جاهز",
+        content: "تحديث الواجهة وملفات المصادر",
+        speed: "مباشر",
+        desc: "جلب أحدث ملفات الواجهة والمصادر من GitHub.",
+        isUpdateAction: true
+      });
+      return list;
+    }
+
+    function getCurrentList() {
+      if (state.screen === "sources") return getSourceList();
+      if (state.screen === "sections") return state.sections;
+      if (state.screen === "items") return state.items;
+      if (state.screen === "servers") return state.streams;
+      return [];
+    }
+
+    function render() {
+      const list = getCurrentList();
+      if (!list.length) return;
+
+      if (state.index < 0) state.index = list.length - 1;
+      if (state.index >= list.length) state.index = 0;
+
+      const headerTitle = document.getElementById("headerTitle");
+      const leftPanel = document.getElementById("leftPanel");
+      const rightPanel = document.getElementById("rightPanel");
+
+      leftPanel.innerHTML = "";
+      rightPanel.innerHTML = "";
+
+      if (state.screen === "sources") {
+        const s = list[state.index];
+        headerTitle.textContent = "Streamixy • قائمة المصادر";
+        leftPanel.innerHTML = `
+          <div class="info-card">
+            <h2>${s.shortName}</h2>
+            <div class="info-line">الحالة: ${s.status}</div>
+            <div class="info-line">المحتوى: ${s.content}</div>
+            <div class="info-line">السرعة: ${s.speed}</div>
+            <div class="info-line">${s.desc}</div>
+          </div>
+        `;
+        list.forEach((src, idx) => {
+          const row = document.createElement("div");
+          row.className = "row-item" + (idx === state.index ? " focused" : "");
+          row.innerHTML = `<span class="row-title">${src.name}</span>`;
+          row.onclick = () => { state.index = idx; selectCurrent(); };
+          rightPanel.appendChild(row);
+        });
+      }
+
+      if (state.screen === "sections") {
+        const sec = list[state.index];
+        headerTitle.textContent = `Streamixy • ${state.source.shortName} • الأقسام`;
+        leftPanel.innerHTML = `
+          <div class="info-card">
+            <h2>${sec.title}</h2>
+            <div class="info-line">المصدر: ${state.source.shortName}</div>
+            <div class="info-line">قسم خاص بالمصدر المختار.</div>
+          </div>
+        `;
+        list.forEach((s, idx) => {
+          const row = document.createElement("div");
+          row.className = "row-item" + (idx === state.index ? " focused" : "");
+          row.innerHTML = `<span class="row-title">${s.title}</span>`;
+          row.onclick = () => { state.index = idx; selectCurrent(); };
+          rightPanel.appendChild(row);
+        });
+      }
+
+      if (state.screen === "items") {
+        const m = list[state.index];
+        headerTitle.textContent = `Streamixy • ${state.source.shortName} • ${state.section.title}`;
+
+        const posterHtml = m.poster
+          ? `<img src="${m.poster}" alt="${m.title}" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
+          : `<div class="poster-placeholder">أفيش العنصر يظهر عند التوفر</div>`;
+
+        leftPanel.innerHTML = `
+          <div class="poster-box">${posterHtml}</div>
+          <div class="details-box">
+            <div class="item-title">${m.title}</div>
+            <div class="item-sub">${m.genre || ""} • ${m.rating || ""} • ${m.quality || ""}</div>
+            <div class="item-story">${m.story || ""}</div>
+          </div>
+        `;
+
+        list.forEach((item, idx) => {
+          const row = document.createElement("div");
+          row.className = "row-item" + (idx === state.index ? " focused" : "");
+          row.innerHTML = `<span class="row-title">${item.title} • ${item.quality || ""} • ${item.rating || ""}</span>`;
+          row.onclick = () => { state.index = idx; selectCurrent(); };
+          rightPanel.appendChild(row);
+        });
+      }
+
+      if (state.screen === "servers") {
+        const m = state.item;
+        headerTitle.textContent = `Streamixy • السيرفرات • ${m.title}`;
+        leftPanel.innerHTML = `
+          <div class="info-card">
+            <h2>${m.title}</h2>
+            <div class="info-line">${m.genre || ""} • ${m.rating || ""} • ${m.quality || ""}</div>
+            <div class="info-line">${m.story || ""}</div>
+          </div>
+        `;
+        list.forEach((st, idx) => {
+          const row = document.createElement("div");
+          row.className = "row-item" + (idx === state.index ? " focused" : "");
+          row.innerHTML = `
+            <span class="row-title">${idx + 1}. ${st.server}</span>
+            <span class="row-meta">ExoPlayer</span>
+          `;
+          row.onclick = () => { state.index = idx; selectCurrent(); };
+          rightPanel.appendChild(row);
+        });
+      }
+
+      const active = rightPanel.children[state.index];
+      if (active) active.scrollIntoView({ block: "nearest" });
+    }
+
+    async function selectCurrent() {
+      if (state.loading) return;
+      const list = getCurrentList();
+      const chosen = list[state.index];
+      if (!chosen) return;
+
+      if (state.screen === "sources") {
+        if (chosen.isUpdateAction) {
+          if (window.AndroidBridge && typeof window.AndroidBridge.checkUpdates === "function") {
+            window.AndroidBridge.checkUpdates();
+          } else {
+            window.onAndroidStatus("التحقق من التحديثات متاح داخل تطبيق Streamixy");
+          }
+          return;
+        }
+        state.loading = true;
+        window.onAndroidStatus(`جاري جلب أقسام ${chosen.shortName}...`);
+        try {
+          const secs = await chosen.getSections();
+          state.source = chosen;
+          state.sections = secs || [];
+          state.screen = "sections";
+          state.index = 0;
+          render();
+          window.onAndroidStatus(`أقسام ${chosen.shortName}: ${state.sections.length}`);
+        } finally {
+          state.loading = false;
+        }
+        return;
+      }
+
+      if (state.screen === "sections") {
+        state.loading = true;
+        window.onAndroidStatus(`جاري جلب محتوى ${chosen.title}...`);
+        try {
+          const items = await state.source.getItems(chosen);
+          state.section = chosen;
+          state.items = items || [];
+          state.screen = "items";
+          state.index = 0;
+          render();
+          window.onAndroidStatus(`${chosen.title}: ${state.items.length} عنصر`);
+        } finally {
+          state.loading = false;
+        }
+        return;
+      }
+
+      if (state.screen === "items") {
+        state.loading = true;
+        window.onAndroidStatus("جاري جلب السيرفرات...");
+        try {
+          const streams = state.source.getStreams
+            ? await state.source.getStreams(chosen)
+            : (chosen.streams || []);
+          state.item = chosen;
+          state.streams = streams || [];
+          state.screen = "servers";
+          state.index = 0;
+          render();
+          window.onAndroidStatus("اختر السيرفر واضغط OK");
+        } finally {
+          state.loading = false;
+        }
+        return;
+      }
+
+      if (state.screen === "servers") {
+        if (!chosen?.url) return;
+        if (window.AndroidBridge && typeof window.AndroidBridge.playStream === "function") {
+          window.AndroidBridge.playStream(chosen.url, `${state.item.title} - ${chosen.server}`);
+        } else {
+          window.onAndroidStatus(`رابط التشغيل: ${chosen.url}`);
+        }
+      }
+    }
+
+    function goBack() {
+      if (state.screen === "servers") {
+        state.screen = "items";
+        state.index = 0;
+        render();
+        return true;
+      }
+      if (state.screen === "items") {
+        state.screen = "sections";
+        state.index = 0;
+        render();
+        return true;
+      }
+      if (state.screen === "sections") {
+        state.screen = "sources";
+        state.index = 0;
+        render();
+        return true;
+      }
+      return false;
+    }
+
+    window.onTvKey = function (key) {
+      if (key === "UP") { state.index--; render(); return true; }
+      if (key === "DOWN") { state.index++; render(); return true; }
+      if (key === "OK") { selectCurrent(); return true; }
+      if (key === "BACK") { return goBack(); }
+      return false;
+    };
+
+    window.onAndroidStatus = function (msg) {
+      const el = document.getElementById("statusBar");
+      if (el) el.textContent = msg;
+    };
+
+    function updateClock() {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      const el = document.getElementById("clockLabel");
+      if (el) el.textContent = `${hh}:${mm}`;
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp") { e.preventDefault(); window.onTvKey("UP"); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); window.onTvKey("DOWN"); }
+      else if (e.key === "Enter") { e.preventDefault(); window.onTvKey("OK"); }
+      else if (e.key === "Backspace" || e.key === "Escape") { e.preventDefault(); window.onTvKey("BACK"); }
+    });
+
+    updateClock();
+    setInterval(updateClock, 30000);
+    render();
+  </script>
+</body>
+</html>
