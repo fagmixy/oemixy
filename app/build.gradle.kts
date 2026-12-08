@@ -11,7 +11,7 @@ android {
         applicationId = "com.streamixy.app"
         minSdk = 21
         targetSdk = 35
-        versionCode = 19
+        versionCode = 1
         versionName = "1.0"
     }
 
@@ -36,6 +36,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // مشغل ExoPlayer عبر Media3
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-hls:1.5.1")
