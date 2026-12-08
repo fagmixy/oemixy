@@ -103,12 +103,14 @@ const server = http.createServer(async (req, res) => {
       clearTimeout(timer);
 
       const text = await upstream.text();
+      const setCookies = upstream.headers.getSetCookie ? upstream.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') : '';
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(
         JSON.stringify({
           ok: upstream.ok,
           status: upstream.status,
           url: upstream.url || targetUrl,
+          cookies: setCookies,
           body: text
         })
       );

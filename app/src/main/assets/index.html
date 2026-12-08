@@ -14,11 +14,12 @@
     :root {
       --bg-body: #000000;
       --bg-app: #000000;
-      --bg-card: rgba(18, 22, 30, 0.86);
-      --bg-panel: rgba(14, 18, 25, 0.82);
-      --border-subtle: rgba(255, 255, 255, 0.09);
-      --focus-bg: #eaf0f8;
+      --bg-card: rgba(16, 20, 28, 0.88);
+      --bg-panel: rgba(12, 16, 23, 0.86);
+      --border-subtle: rgba(255, 255, 255, 0.1);
+      --focus-bg: #eef3fa;
       --focus-fg: #05070b;
+      --accent-gold: #f5b942;
     }
 
     html[data-theme="transparent"] {
@@ -26,7 +27,7 @@
       --bg-app: rgba(6, 9, 14, 0.56);
       --bg-card: rgba(18, 24, 34, 0.46);
       --bg-panel: rgba(14, 19, 28, 0.44);
-      --border-subtle: rgba(255, 255, 255, 0.14);
+      --border-subtle: rgba(255, 255, 255, 0.15);
     }
 
     html, body {
@@ -60,9 +61,16 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 8px;
+      padding-bottom: 10px;
       border-bottom: 1px solid var(--border-subtle);
       gap: 12px;
+    }
+
+    .brand-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
     }
 
     .brand {
@@ -72,38 +80,62 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      letter-spacing: -0.2px;
     }
 
     .top-actions {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 8px;
       flex-shrink: 0;
     }
 
-    .back-btn {
+    .top-btn {
+      position: relative;
       background: var(--bg-card);
-      color: #f3f6fa;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 6px;
-      padding: 5px 12px;
+      color: #e2eaf4;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 7px;
+      padding: 6px 12px;
       font-size: 13px;
+      font-weight: 500;
       font-family: inherit;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
     }
 
-    .back-btn:active,
-    .back-btn:hover {
+    .top-btn:hover,
+    .top-btn.focused {
       background: var(--focus-bg);
       color: var(--focus-fg);
+      border-color: #ffffff;
+      font-weight: 700;
+      transform: translateY(-1px);
+    }
+
+    .update-dot {
+      display: none;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-gold);
+      box-shadow: 0 0 6px var(--accent-gold);
+    }
+
+    .top-btn.has-update .update-dot {
+      display: inline-block;
     }
 
     .clock-top {
       font-size: 15px;
       font-weight: 600;
-      color: #d6dfec;
+      color: #e2eaf4;
       font-variant-numeric: tabular-nums;
       direction: ltr;
+      padding-right: 6px;
     }
 
     /* Physically: LEFT = Preview/Poster/Logo (32%), RIGHT = Vertical List (1fr), FAR RIGHT = Vertical Hint */
@@ -137,7 +169,7 @@
 
     .source-logo-card {
       width: 100%;
-      min-height: 124px;
+      min-height: 132px;
       border-radius: 10px;
       background: var(--bg-panel);
       border: 1px solid var(--border-subtle);
@@ -146,13 +178,13 @@
       align-items: center;
       justify-content: center;
       gap: 10px;
-      padding: 16px 12px;
+      padding: 18px 14px;
       flex-shrink: 0;
     }
 
     .source-logo-svg {
-      width: 56px;
-      height: 56px;
+      width: 60px;
+      height: 60px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -175,7 +207,7 @@
       width: 100%;
       max-width: 230px;
       aspect-ratio: 2 / 3;
-      max-height: 46vh;
+      max-height: 45vh;
       margin: 0;
       border-radius: 10px;
       overflow: hidden;
@@ -222,7 +254,7 @@
 
     .info-meta {
       font-size: 13px;
-      color: #f5b942;
+      color: var(--accent-gold);
       font-weight: 600;
       line-height: 1.45;
     }
@@ -230,8 +262,8 @@
     .info-meta-list {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding: 8px 10px;
+      gap: 5px;
+      padding: 9px 11px;
       border-radius: 8px;
       background: var(--bg-panel);
       border: 1px solid var(--border-subtle);
@@ -239,7 +271,7 @@
 
     .info-meta-line {
       font-size: 12.5px;
-      color: #d0daea;
+      color: #d4deed;
       line-height: 1.45;
     }
 
@@ -263,7 +295,7 @@
       direction: rtl;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 7px;
       overflow-y: auto;
       min-height: 0;
       padding-left: 4px;
@@ -295,7 +327,11 @@
       line-height: 1.3;
       cursor: pointer;
       flex-shrink: 0;
-      transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+      transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease, transform 0.1s ease;
+    }
+
+    .row-item:hover {
+      border-color: rgba(255, 255, 255, 0.28);
     }
 
     .row-item.focused {
@@ -303,6 +339,15 @@
       color: var(--focus-fg);
       border-color: #ffffff;
       font-weight: 700;
+      transform: translateX(-2px);
+    }
+
+    .row-item.fav-action-row {
+      border-color: rgba(245, 185, 66, 0.32);
+    }
+
+    .row-item.fav-action-row.is-saved .row-meta {
+      color: #f5b942;
     }
 
     .row-title {
@@ -310,6 +355,13 @@
       overflow: hidden;
       text-overflow: ellipsis;
       flex: 1;
+    }
+
+    .row-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
     }
 
     .row-logo {
@@ -331,7 +383,7 @@
 
     .row-meta {
       font-size: 12.5px;
-      color: #f5b942;
+      color: var(--accent-gold);
       white-space: nowrap;
       flex-shrink: 0;
     }
@@ -359,7 +411,7 @@
       font-size: 12px;
       color: #8896ab;
       border-top: 1px solid var(--border-subtle);
-      padding-top: 6px;
+      padding-top: 7px;
       gap: 12px;
     }
 
@@ -374,11 +426,11 @@
       flex-shrink: 0;
     }
 
-    /* Modals (Search + Exit Confirmation) */
+    /* Modals (Search + Update Alert + Exit Confirmation) */
     .modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.82);
+      background: rgba(0, 0, 0, 0.84);
       display: none;
       align-items: center;
       justify-content: center;
@@ -393,13 +445,13 @@
     .modal-box {
       width: 100%;
       max-width: 460px;
-      background: #0d121a;
+      background: #0c1119;
       border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 10px;
+      border-radius: 11px;
       padding: 22px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 15px;
     }
 
     .modal-box h3 {
@@ -409,8 +461,8 @@
 
     .modal-desc {
       font-size: 14px;
-      color: #b8c5d8;
-      line-height: 1.5;
+      color: #c1cde0;
+      line-height: 1.55;
     }
 
     .search-input {
@@ -457,19 +509,33 @@
     /* Mobile Portrait Responsive Layout */
     @media (max-width: 719px) {
       .app {
-        padding: 12px 14px 10px;
-        gap: 10px;
+        padding: 10px 12px 9px;
+        gap: 9px;
       }
 
       .brand {
-        font-size: 16px;
+        font-size: 15px;
+      }
+
+      .top-actions {
+        gap: 6px;
+      }
+
+      .top-btn {
+        padding: 5px 8px;
+        font-size: 11.5px;
+      }
+
+      .clock-top {
+        font-size: 13px;
+        padding-right: 2px;
       }
 
       .workspace {
         grid-template-columns: 1fr;
         grid-template-rows: auto 1fr;
         direction: rtl;
-        gap: 12px;
+        gap: 10px;
       }
 
       .side-hint {
@@ -479,12 +545,12 @@
       .preview-panel {
         flex-direction: row;
         align-items: flex-start;
-        max-height: 185px;
+        max-height: 178px;
         gap: 12px;
       }
 
       .source-logo-card {
-        width: 100px;
+        width: 104px;
         min-height: 92px;
         padding: 10px 8px;
         gap: 6px;
@@ -500,8 +566,8 @@
       }
 
       .poster-frame {
-        width: 98px;
-        height: 144px;
+        width: 96px;
+        height: 140px;
         max-height: none;
         margin: 0;
       }
@@ -529,9 +595,16 @@
 <body>
   <div class="app">
     <header class="topbar">
-      <div class="brand" id="headerTitle">Streamixy • قائمة المصادر</div>
-      <div class="top-actions">
-        <button type="button" class="back-btn" id="backBtn" style="display:none;">رجوع</button>
+      <div class="brand-wrap">
+        <div class="brand" id="headerTitle">Streamixy • قائمة المصادر</div>
+      </div>
+      <div class="top-actions" id="topActions">
+        <button type="button" class="top-btn" id="backBtn" style="display:none;" aria-label="رجوع">رجوع</button>
+        <button type="button" class="top-btn" id="themeBtn" aria-label="تبديل المظهر">المظهر: أسود</button>
+        <button type="button" class="top-btn" id="updateBtn" aria-label="التحديثات">
+          <span>التحديثات</span>
+          <span class="update-dot" aria-hidden="true"></span>
+        </button>
         <div class="clock-top" id="clockLabel">00:00</div>
       </div>
     </header>
@@ -544,7 +617,7 @@
 
     <footer class="footer">
       <span class="status-text" id="statusBar">Streamixy جاهز</span>
-      <span class="key-hint">↑ ↓ تنقل • OK دخول • BACK رجوع</span>
+      <span class="key-hint">↑ ↓ تنقل • OK دخول • → مفضلة • BACK رجوع</span>
     </footer>
   </div>
 
@@ -564,6 +637,18 @@
         <button type="submit" class="modal-btn primary">بحث</button>
       </div>
     </form>
+  </div>
+
+  <!-- In-App Update Notification Modal -->
+  <div class="modal-overlay" id="updateOverlay" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+    <div class="modal-box">
+      <h3 id="updateTitle">يتوفر تحديث جديد</h3>
+      <p class="modal-desc" id="updateDesc">تتوفر نسخة جديدة من Streamixy تتضمن تحسينات ومصادر محدثة.</p>
+      <div class="modal-buttons">
+        <button type="button" class="modal-btn" id="updateLaterBtn">لاحقاً</button>
+        <button type="button" class="modal-btn" id="updateNowBtn">تحديث الآن</button>
+      </div>
+    </div>
   </div>
 
   <!-- Exit Confirmation Modal -->
@@ -634,9 +719,29 @@
     window.StreamixySources = window.StreamixySources || {};
 
     const THEME_STORAGE_KEY = "streamixy_theme";
+    const FAVORITES_STORAGE_KEY = "streamixy_favorites_v1";
+
+    function loadFavorites() {
+      try {
+        const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveFavorites(list) {
+      try {
+        localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(list));
+      } catch (_) {}
+    }
 
     const state = {
-      screen: "sources", // "sources" | "sections" | "items" | "episodes" | "servers"
+      screen: "sources", // "sources" | "favorites" | "sections" | "items" | "episodes" | "servers"
+      prevScreenBeforeDetail: "items",
+      focusZone: "list", // "list" | "topbar"
+      topbarFocusIndex: 0,
       source: null,
       sections: [],
       section: null,
@@ -644,6 +749,7 @@
       page: 1,
       hasNext: false,
       items: [],
+      favorites: loadFavorites(),
       item: null,
       detail: null,
       episodes: [],
@@ -654,9 +760,47 @@
       loading: false,
       searchOpen: false,
       exitOpen: false,
-      exitFocusIndex: 0, // 0 = لا, 1 = نعم
+      exitFocusIndex: 0,
+      updateOpen: false,
+      updateFocusIndex: 1, // 0 = لاحقاً, 1 = تحديث الآن
+      availableUpdate: null,
       theme: localStorage.getItem(THEME_STORAGE_KEY) === "transparent" ? "transparent" : "black"
     };
+
+    function isItemFavorite(item) {
+      if (!item || !item.url) return false;
+      return state.favorites.some((f) => f.url === item.url);
+    }
+
+    function toggleFavoriteItem(item, detailObj = null) {
+      if (!item || !item.url) return false;
+      const idx = state.favorites.findIndex((f) => f.url === item.url);
+      if (idx !== -1) {
+        state.favorites.splice(idx, 1);
+        saveFavorites(state.favorites);
+        window.onAndroidStatus(`تمت الإزالة من المفضلة: ${item.title}`);
+        return false;
+      }
+      const sourceObj = window.StreamixySources[item.source] || state.source;
+      const savedEntry = {
+        id: item.id || item.url,
+        url: item.url,
+        source: item.source || sourceObj?.id || "",
+        sourceName: sourceObj?.shortName || item.sourceName || "",
+        type: detailObj?.type || item.type || "movie",
+        title: detailObj?.title || item.title || "بدون عنوان",
+        poster: detailObj?.poster || item.poster || "",
+        rating: item.rating || "",
+        quality: item.quality || "",
+        genre: item.genre || "",
+        story: detailObj?.story || item.story || "",
+        addedAt: Date.now()
+      };
+      state.favorites.unshift(savedEntry);
+      saveFavorites(state.favorites);
+      window.onAndroidStatus(`تمت الإضافة إلى المفضلة: ${savedEntry.title}`);
+      return true;
+    }
 
     function applyTheme(mode) {
       const next = mode === "transparent" ? "transparent" : "black";
@@ -665,12 +809,22 @@
       try {
         localStorage.setItem(THEME_STORAGE_KEY, next);
       } catch (_) {}
+      const themeBtn = document.getElementById("themeBtn");
+      if (themeBtn) {
+        themeBtn.textContent = next === "transparent" ? "المظهر: شفاف" : "المظهر: أسود";
+      }
       if (window.AndroidBridge && typeof window.AndroidBridge.setThemeMode === "function") {
         window.AndroidBridge.setThemeMode(next);
       }
     }
 
     function getSiteLogoSvg(id, name) {
+      if (id === "__favorites__") {
+        return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" rx="14" fill="#221A0B"/>
+          <path d="M32 14L37.4 25L49.5 26.8L40.7 35.4L42.8 47.5L32 41.8L21.2 47.5L23.3 35.4L14.5 26.8L26.6 25L32 14Z" fill="#F5B942"/>
+        </svg>`;
+      }
       if (id === "akwam") {
         return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
           <rect width="64" height="64" rx="14" fill="#101E2E"/>
@@ -692,18 +846,25 @@
           <path d="M27 23L42 32L27 41V23Z" fill="#F5C518"/>
         </svg>`;
       }
-      if (id === "__theme__") {
+      if (id === "aflamfree") {
         return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="64" height="64" rx="14" fill="#171E29"/>
-          <circle cx="32" cy="32" r="14" stroke="#E2E8F0" stroke-width="3.5"/>
-          <path d="M32 18A14 14 0 0 1 32 46V18Z" fill="#E2E8F0"/>
+          <rect width="64" height="64" rx="14" fill="#0F241D"/>
+          <rect x="16" y="18" width="32" height="28" rx="6" stroke="#10B981" stroke-width="3.5"/>
+          <path d="M27 25L40 32L27 39V25Z" fill="#34D399"/>
         </svg>`;
       }
-      if (id === "__update__") {
+      if (id === "topcinema") {
         return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="64" height="64" rx="14" fill="#12211B"/>
-          <path d="M32 17V38M32 38L23 29M32 38L41 29" stroke="#34D399" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M19 45H45" stroke="#34D399" stroke-width="4" stroke-linecap="round"/>
+          <rect width="64" height="64" rx="14" fill="#270E16"/>
+          <path d="M18 20H46V26.5H35.5V46H28.5V26.5H18V20Z" fill="#FF3B4E"/>
+          <circle cx="46" cy="41" r="4.5" fill="#FBBF24"/>
+        </svg>`;
+      }
+      if (id === "tuktukcinema") {
+        return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" rx="14" fill="#181530"/>
+          <path d="M19 20H45V26H35V46H29V26H19V20Z" fill="#818CF8"/>
+          <path d="M38 35L49 41.5L38 48V35Z" fill="#F59E0B"/>
         </svg>`;
       }
       const ch = escapeHtml((name || "S").trim().charAt(0).toUpperCase());
@@ -717,30 +878,27 @@
       if (window.AndroidBridge && typeof window.AndroidBridge.getInstalledVersion === "function") {
         return `v${window.AndroidBridge.getInstalledVersion()}`;
       }
-      return "v4";
+      return "v6";
     }
 
     function getSourceList() {
-      const list = Object.values(window.StreamixySources || {}).sort(
+      const providers = Object.values(window.StreamixySources || {}).sort(
         (a, b) => (a.order || 99) - (b.order || 99)
       );
-      list.push({
-        id: "__theme__",
-        name: state.theme === "transparent" ? "المظهر: واجهة شفافة" : "المظهر: واجهة سوداء",
-        shortName: state.theme === "transparent" ? "واجهة شفافة" : "واجهة سوداء",
-        isThemeAction: true
-      });
-      list.push({
-        id: "__update__",
-        name: "التحديثات",
-        shortName: "التحديثات",
-        isUpdateAction: true
-      });
-      return list;
+      return [
+        {
+          id: "__favorites__",
+          name: "المفضلة",
+          shortName: "المفضلة",
+          isFavoritesEntry: true
+        },
+        ...providers
+      ];
     }
 
     function getCurrentList() {
       if (state.screen === "sources") return getSourceList();
+      if (state.screen === "favorites") return state.favorites;
       if (state.screen === "sections") {
         return [
           { id: "__search__", title: "البحث (Search)", isSearchAction: true },
@@ -757,9 +915,56 @@
         }
         return list;
       }
-      if (state.screen === "episodes") return state.episodes;
-      if (state.screen === "servers") return state.servers;
+      if (state.screen === "episodes") {
+        return [
+          {
+            id: "__fav_toggle__",
+            title: isItemFavorite(state.item) ? "★ إزالة من المفضلة" : "☆ إضافة إلى المفضلة",
+            isFavToggleAction: true
+          },
+          ...state.episodes
+        ];
+      }
+      if (state.screen === "servers") {
+        const favBtn = !state.episode
+          ? [{
+              id: "__fav_toggle__",
+              name: isItemFavorite(state.item) ? "★ إزالة من المفضلة" : "☆ إضافة إلى المفضلة",
+              isFavToggleAction: true
+            }]
+          : [];
+        return [...favBtn, ...state.servers];
+      }
       return [];
+    }
+
+    function getVisibleTopButtons() {
+      const btns = [];
+      const backBtn = document.getElementById("backBtn");
+      if (backBtn && backBtn.style.display !== "none") btns.push(backBtn);
+      btns.push(document.getElementById("themeBtn"));
+      btns.push(document.getElementById("updateBtn"));
+      return btns.filter(Boolean);
+    }
+
+    function updateTopBarFocus() {
+      const all = [
+        document.getElementById("backBtn"),
+        document.getElementById("themeBtn"),
+        document.getElementById("updateBtn")
+      ];
+      all.forEach((b) => b && b.classList.remove("focused"));
+      const updateBtn = document.getElementById("updateBtn");
+      if (updateBtn) {
+        updateBtn.classList.toggle("has-update", Boolean(state.availableUpdate));
+      }
+      if (state.focusZone === "topbar") {
+        const visible = getVisibleTopButtons();
+        if (state.topbarFocusIndex < 0) state.topbarFocusIndex = visible.length - 1;
+        if (state.topbarFocusIndex >= visible.length) state.topbarFocusIndex = 0;
+        const target = visible[state.topbarFocusIndex];
+        if (target) target.classList.add("focused");
+      }
     }
 
     function escapeHtml(str) {
@@ -804,9 +1009,26 @@
       const backBtn = document.getElementById("backBtn");
       const sideHint = document.getElementById("sideHint");
 
-      backBtn.style.display = state.screen === "sources" ? "none" : "inline-block";
+      backBtn.style.display = state.screen === "sources" ? "none" : "inline-flex";
+      updateTopBarFocus();
+
+      previewPanel.innerHTML = "";
+      listPanel.innerHTML = "";
 
       if (!list.length) {
+        if (state.screen === "favorites") {
+          headerTitle.textContent = "Streamixy • المفضلة";
+          sideHint.textContent = "اضغط BACK للرجوع";
+          previewPanel.innerHTML = `
+            <div class="source-logo-card">
+              <div class="source-logo-svg">${getSiteLogoSvg("__favorites__", "المفضلة")}</div>
+              <div class="source-logo-label">قائمة المفضلة</div>
+            </div>
+            <div class="info-block">
+              <div class="info-story full-story">لا توجد أفلام أو مسلسلات في المفضلة بعد. أثناء تصفح أي مصدر اضغط → أو افتح تفاصيل العمل لإضافته للمفضلة.</div>
+            </div>
+          `;
+        }
         listPanel.innerHTML = `<button type="button" class="row-item focused"><span class="row-title">لا توجد عناصر متاحة حالياً</span></button>`;
         return;
       }
@@ -814,8 +1036,7 @@
       if (state.index < 0) state.index = list.length - 1;
       if (state.index >= list.length) state.index = 0;
 
-      previewPanel.innerHTML = "";
-      listPanel.innerHTML = "";
+      const isRowFocused = (idx) => state.focusZone === "list" && idx === state.index;
 
       if (state.screen === "sources") {
         const s = list[state.index];
@@ -830,12 +1051,54 @@
         list.forEach((src, idx) => {
           const row = document.createElement("button");
           row.type = "button";
-          row.className = "row-item" + (idx === state.index ? " focused" : "");
+          row.className = "row-item" + (isRowFocused(idx) ? " focused" : "");
+          const countMeta = src.isFavoritesEntry
+            ? `<span class="row-meta">${state.favorites.length} عنصر</span>`
+            : "";
           row.innerHTML = `
             <span class="row-title">${escapeHtml(src.name)}</span>
-            <span class="row-logo">${getSiteLogoSvg(src.id, src.shortName || src.name)}</span>
+            <span class="row-right">
+              ${countMeta}
+              <span class="row-logo">${getSiteLogoSvg(src.id, src.shortName || src.name)}</span>
+            </span>
           `;
           row.onclick = () => {
+            state.focusZone = "list";
+            state.index = idx;
+            selectCurrent();
+          };
+          listPanel.appendChild(row);
+        });
+      }
+
+      if (state.screen === "favorites") {
+        const fav = list[state.index];
+        headerTitle.textContent = `Streamixy • المفضلة (${list.length})`;
+        sideHint.textContent = "OK فتح • → إزالة";
+        const posterHtml = fav.poster
+          ? `<img src="${escapeHtml(fav.poster)}" alt="${escapeHtml(fav.title)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
+          : `<div class="poster-placeholder">لا يوجد أفيش</div>`;
+        const metaParts = [fav.sourceName, fav.genre, fav.quality].filter(Boolean).map(escapeHtml);
+        if (fav.rating) metaParts.push(`<span class="nowrap-star">★ ${escapeHtml(fav.rating.replace("★", "").trim())}</span>`);
+        previewPanel.innerHTML = `
+          <div class="poster-frame">${posterHtml}</div>
+          <div class="info-block">
+            <div class="info-title">${escapeHtml(fav.title)}</div>
+            ${metaParts.length ? `<div class="info-meta">${metaParts.join(" • ")}</div>` : ""}
+            <div class="info-story">${escapeHtml(fav.story || "اضغط OK لفتح التفاصيل أو → للإزالة من المفضلة.")}</div>
+          </div>
+        `;
+        list.forEach((entry, idx) => {
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "row-item" + (isRowFocused(idx) ? " focused" : "");
+          const metaPartsRow = [entry.sourceName, entry.quality].filter(Boolean).map(escapeHtml);
+          row.innerHTML = `
+            <span class="row-title">★ ${escapeHtml(entry.title)}</span>
+            ${metaPartsRow.length ? `<span class="row-meta">${metaPartsRow.join(" • ")}</span>` : ""}
+          `;
+          row.onclick = () => {
+            state.focusZone = "list";
             state.index = idx;
             selectCurrent();
           };
@@ -859,9 +1122,10 @@
         list.forEach((s, idx) => {
           const row = document.createElement("button");
           row.type = "button";
-          row.className = "row-item" + (idx === state.index ? " focused" : "");
+          row.className = "row-item" + (isRowFocused(idx) ? " focused" : "");
           row.innerHTML = `<span class="row-title">${escapeHtml(s.title)}</span>`;
           row.onclick = () => {
+            state.focusZone = "list";
             state.index = idx;
             selectCurrent();
           };
@@ -873,7 +1137,7 @@
         const m = list[state.index];
         const secLabel = state.searchQuery ? `بحث: ${state.searchQuery}` : state.section.title;
         headerTitle.textContent = `Streamixy • ${secLabel}`;
-        sideHint.textContent = `صفحة ${state.page} • اضغط OK للمشاهدة`;
+        sideHint.textContent = `صفحة ${state.page} • OK فتح • → مفضلة`;
 
         if (m.isNextPage || m.isPrevPage) {
           previewPanel.innerHTML = `
@@ -886,7 +1150,7 @@
           const posterHtml = m.poster
             ? `<img src="${escapeHtml(m.poster)}" alt="${escapeHtml(m.title)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
             : `<div class="poster-placeholder">لا يوجد أفيش</div>`;
-          const ratingFormatted = m.rating ? `<span class="nowrap-star">★ ${escapeHtml(m.rating.replace('★', '').trim())}</span>` : "";
+          const ratingFormatted = m.rating ? `<span class="nowrap-star">★ ${escapeHtml(m.rating.replace("★", "").trim())}</span>` : "";
           const metaParts = [m.genre, m.quality].filter(Boolean).map(escapeHtml);
           if (ratingFormatted) metaParts.push(ratingFormatted);
           previewPanel.innerHTML = `
@@ -894,7 +1158,7 @@
             <div class="info-block">
               <div class="info-title">${escapeHtml(m.title)}</div>
               ${metaParts.length ? `<div class="info-meta">${metaParts.join(" • ")}</div>` : ""}
-              <div class="info-story">${escapeHtml(m.story || "اضغط OK لعرض المعلومات الكاملة والحلقات أو سيرفرات التشغيل.")}</div>
+              <div class="info-story">${escapeHtml(m.story || "اضغط OK لعرض التفاصيل أو → للحفظ في المفضلة.")}</div>
             </div>
           `;
         }
@@ -902,18 +1166,20 @@
         list.forEach((entry, idx) => {
           const row = document.createElement("button");
           row.type = "button";
-          row.className = "row-item" + (idx === state.index ? " focused" : "");
+          row.className = "row-item" + (isRowFocused(idx) ? " focused" : "");
           if (entry.isNextPage || entry.isPrevPage) {
             row.innerHTML = `<span class="row-title">${escapeHtml(entry.title)}</span>`;
           } else {
-            const rRating = entry.rating ? `<span class="nowrap-star">★ ${escapeHtml(entry.rating.replace('★', '').trim())}</span>` : "";
+            const favStar = isItemFavorite(entry) ? "★ " : "";
+            const rRating = entry.rating ? `<span class="nowrap-star">★ ${escapeHtml(entry.rating.replace("★", "").trim())}</span>` : "";
             const rightMetaParts = [entry.quality ? escapeHtml(entry.quality) : "", rRating].filter(Boolean);
             row.innerHTML = `
-              <span class="row-title">${escapeHtml(entry.title)}</span>
+              <span class="row-title">${favStar}${escapeHtml(entry.title)}</span>
               ${rightMetaParts.length ? `<span class="row-meta">${rightMetaParts.join(" • ")}</span>` : ""}
             `;
           }
           row.onclick = () => {
+            state.focusZone = "list";
             state.index = idx;
             selectCurrent();
           };
@@ -926,17 +1192,26 @@
         const ep = list[state.index];
         headerTitle.textContent = `Streamixy • ${d.title}`;
         sideHint.textContent = "اضغط OK لاختيار السيرفر";
-        renderFullDetailPreview(previewPanel, d, d.title, ep?.poster || d.poster || "");
+        renderFullDetailPreview(previewPanel, d, d.title, (!ep?.isFavToggleAction ? ep?.poster : "") || d.poster || "");
 
         list.forEach((episode, idx) => {
           const row = document.createElement("button");
           row.type = "button";
-          row.className = "row-item" + (idx === state.index ? " focused" : "");
-          row.innerHTML = `
-            <span class="row-title">${escapeHtml(episode.title)}</span>
-            <span class="row-meta">حلقة ${episode.number || idx + 1}</span>
-          `;
+          const extraClass = episode.isFavToggleAction ? " fav-action-row" + (isItemFavorite(state.item) ? " is-saved" : "") : "";
+          row.className = "row-item" + extraClass + (isRowFocused(idx) ? " focused" : "");
+          if (episode.isFavToggleAction) {
+            row.innerHTML = `
+              <span class="row-title">${escapeHtml(episode.title)}</span>
+              <span class="row-meta">${isItemFavorite(state.item) ? "محفوظة" : "المفضلة"}</span>
+            `;
+          } else {
+            row.innerHTML = `
+              <span class="row-title">${escapeHtml(episode.title)}</span>
+              <span class="row-meta">حلقة ${episode.number || idx}</span>
+            `;
+          }
           row.onclick = () => {
+            state.focusZone = "list";
             state.index = idx;
             selectCurrent();
           };
@@ -951,15 +1226,26 @@
         sideHint.textContent = "اضغط OK للتشغيل";
         renderFullDetailPreview(previewPanel, d, activeTitle, d.poster || state.item?.poster || "");
 
+        let srvCounter = 0;
         list.forEach((srv, idx) => {
           const row = document.createElement("button");
           row.type = "button";
-          row.className = "row-item" + (idx === state.index ? " focused" : "");
-          row.innerHTML = `
-            <span class="row-title">${idx + 1}. ${escapeHtml(srv.name)}</span>
-            <span class="row-meta">${escapeHtml(srv.quality || "ExoPlayer")}</span>
-          `;
+          if (srv.isFavToggleAction) {
+            row.className = "row-item fav-action-row" + (isItemFavorite(state.item) ? " is-saved" : "") + (isRowFocused(idx) ? " focused" : "");
+            row.innerHTML = `
+              <span class="row-title">${escapeHtml(srv.name)}</span>
+              <span class="row-meta">${isItemFavorite(state.item) ? "محفوظة" : "المفضلة"}</span>
+            `;
+          } else {
+            srvCounter++;
+            row.className = "row-item" + (isRowFocused(idx) ? " focused" : "");
+            row.innerHTML = `
+              <span class="row-title">${srvCounter}. ${escapeHtml(srv.name)}</span>
+              <span class="row-meta">${escapeHtml(srv.quality || "ExoPlayer")}</span>
+            `;
+          }
           row.onclick = () => {
+            state.focusZone = "list";
             state.index = idx;
             selectCurrent();
           };
@@ -967,8 +1253,26 @@
         });
       }
 
-      const active = listPanel.children[state.index];
-      if (active) active.scrollIntoView({ block: "nearest" });
+      if (state.focusZone === "list") {
+        const active = listPanel.children[state.index];
+        if (active) active.scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    function toggleThemeAction() {
+      const nextMode = state.theme === "black" ? "transparent" : "black";
+      applyTheme(nextMode);
+      window.onAndroidStatus(
+        nextMode === "transparent" ? "تم تفعيل الواجهة الشفافة" : "تم تفعيل الواجهة السوداء"
+      );
+    }
+
+    function triggerUpdateCheck() {
+      if (window.AndroidBridge && typeof window.AndroidBridge.checkUpdates === "function") {
+        window.AndroidBridge.checkUpdates();
+      } else {
+        window.onAndroidStatus("التحقق من التحديثات متاح داخل تطبيق Android");
+      }
     }
 
     async function loadItemsPage(page) {
@@ -987,6 +1291,7 @@
         state.items = result?.items || [];
         state.hasNext = Boolean(result?.hasNext);
         state.screen = "items";
+        state.focusZone = "list";
         state.index = 0;
         render();
         window.onAndroidStatus(
@@ -1001,6 +1306,48 @@
       }
     }
 
+    async function openItemDetails(chosen, fromScreen) {
+      const srcProvider = window.StreamixySources[chosen.source] || state.source;
+      if (!srcProvider) {
+        window.onAndroidStatus("المصدر غير متاح حالياً");
+        return;
+      }
+      state.source = srcProvider;
+      state.loading = true;
+      window.onAndroidStatus(`جاري جلب تفاصيل ${chosen.title}...`);
+      try {
+        const detail = await srcProvider.getDetails(chosen);
+        state.prevScreenBeforeDetail = fromScreen;
+        state.item = chosen;
+        state.detail = detail;
+        state.episode = null;
+
+        if (detail.type === "series" && detail.episodes && detail.episodes.length > 0) {
+          state.episodes = detail.episodes;
+          state.screen = "episodes";
+          state.focusZone = "list";
+          state.index = detail.episodes.length > 0 ? 1 : 0; // Highlight episode 1 directly while Keeping Favorite action at index 0
+          render();
+          window.onAndroidStatus(`${detail.title} • ${detail.episodes.length} حلقة`);
+        } else {
+          state.servers = detail.servers || [];
+          state.screen = "servers";
+          state.focusZone = "list";
+          state.index = state.servers.length > 0 ? 1 : 0; // Highlight server 1 directly while Keeping Favorite action at index 0
+          render();
+          window.onAndroidStatus(
+            state.servers.length
+              ? `تم العثور على ${state.servers.length} سيرفر تشغيل`
+              : "لم يتم العثور على روابط تشغيل مباشرة"
+          );
+        }
+      } catch (err) {
+        window.onAndroidStatus(`خطأ: ${err?.message || "تعذر فتح العنصر"}`);
+      } finally {
+        state.loading = false;
+      }
+    }
+
     async function selectCurrent() {
       if (state.loading) return;
       const list = getCurrentList();
@@ -1008,30 +1355,28 @@
       if (!chosen) return;
 
       if (state.screen === "sources") {
-        if (chosen.isThemeAction) {
-          const nextMode = state.theme === "black" ? "transparent" : "black";
-          applyTheme(nextMode);
-          render();
-          window.onAndroidStatus(
-            nextMode === "transparent" ? "تم تفعيل الواجهة الشفافة" : "تم تفعيل الواجهة السوداء"
-          );
-          return;
-        }
-        if (chosen.isUpdateAction) {
-          if (window.AndroidBridge && typeof window.AndroidBridge.checkUpdates === "function") {
-            window.AndroidBridge.checkUpdates();
-          } else {
-            window.onAndroidStatus("التحقق من التحديثات متاح داخل تطبيق Android");
-          }
-          return;
-        }
         state.indexStack.sources = state.index;
+        if (chosen.isFavoritesEntry) {
+          state.screen = "favorites";
+          state.focusZone = "list";
+          state.index = 0;
+          render();
+          window.onAndroidStatus(`المفضلة (${state.favorites.length})`);
+          return;
+        }
         state.source = chosen;
         state.sections = chosen.getSections() || [];
         state.screen = "sections";
+        state.focusZone = "list";
         state.index = 0;
         render();
         window.onAndroidStatus(`${chosen.shortName}`);
+        return;
+      }
+
+      if (state.screen === "favorites") {
+        state.indexStack.favorites = state.index;
+        await openItemDetails(chosen, "favorites");
         return;
       }
 
@@ -1056,42 +1401,17 @@
           await loadItemsPage(Math.max(1, state.page - 1));
           return;
         }
-
         state.indexStack.items = state.index;
-        state.loading = true;
-        window.onAndroidStatus(`جاري جلب تفاصيل ${chosen.title}...`);
-        try {
-          const detail = await state.source.getDetails(chosen);
-          state.item = chosen;
-          state.detail = detail;
-          state.episode = null;
-
-          if (detail.type === "series" && detail.episodes && detail.episodes.length > 0) {
-            state.episodes = detail.episodes;
-            state.screen = "episodes";
-            state.index = 0;
-            render();
-            window.onAndroidStatus(`${detail.title} • ${detail.episodes.length} حلقة`);
-          } else {
-            state.servers = detail.servers || [];
-            state.screen = "servers";
-            state.index = 0;
-            render();
-            window.onAndroidStatus(
-              state.servers.length
-                ? `تم العثور على ${state.servers.length} سيرفر تشغيل`
-                : "لم يتم العثور على روابط تشغيل مباشرة"
-            );
-          }
-        } catch (err) {
-          window.onAndroidStatus(`خطأ: ${err?.message || "تعذر فتح العنصر"}`);
-        } finally {
-          state.loading = false;
-        }
+        await openItemDetails(chosen, "items");
         return;
       }
 
       if (state.screen === "episodes") {
+        if (chosen.isFavToggleAction) {
+          toggleFavoriteItem(state.item, state.detail);
+          render();
+          return;
+        }
         state.indexStack.episodes = state.index;
         state.loading = true;
         window.onAndroidStatus(`جاري جلب سيرفرات ${chosen.title}...`);
@@ -1100,6 +1420,7 @@
           state.episode = chosen;
           state.servers = servers || [];
           state.screen = "servers";
+          state.focusZone = "list";
           state.index = 0;
           render();
           window.onAndroidStatus(
@@ -1116,6 +1437,11 @@
       }
 
       if (state.screen === "servers") {
+        if (chosen.isFavToggleAction) {
+          toggleFavoriteItem(state.item, state.detail);
+          render();
+          return;
+        }
         const streams = chosen.streams && chosen.streams.length ? chosen.streams : [];
         if (!streams.length) {
           window.onAndroidStatus("هذا السيرفر لا يحتوي على رابط فيديو مباشر");
@@ -1132,6 +1458,32 @@
           window.onAndroidStatus(`تشغيل: ${streams[0].url}`);
         }
       }
+    }
+
+    function openUpdateModal(remoteVersion, currentVersion, message) {
+      state.availableUpdate = { remoteVersion, currentVersion, message };
+      state.updateOpen = true;
+      state.updateFocusIndex = 1;
+      document.getElementById("updateTitle").textContent = `يتوفر تحديث جديد (v${remoteVersion})`;
+      document.getElementById("updateDesc").textContent =
+        `الإصدار الحالي v${currentVersion}. تتوفر نسخة جديدة (v${remoteVersion}) بمصادر وإصلاحات محدثة.`;
+      document.getElementById("updateOverlay").classList.add("open");
+      updateTopBarFocus();
+      updateUpdateModalFocus();
+    }
+
+    function closeUpdateModal() {
+      state.updateOpen = false;
+      document.getElementById("updateOverlay").classList.remove("open");
+    }
+
+    function updateUpdateModalFocus() {
+      const laterBtn = document.getElementById("updateLaterBtn");
+      const nowBtn = document.getElementById("updateNowBtn");
+      laterBtn.classList.toggle("focused", state.updateFocusIndex === 0);
+      nowBtn.classList.toggle("focused", state.updateFocusIndex === 1);
+      if (state.updateFocusIndex === 0) laterBtn.focus();
+      else nowBtn.focus();
     }
 
     function openExitModal() {
@@ -1165,6 +1517,10 @@
     }
 
     function goBack() {
+      if (state.updateOpen) {
+        closeUpdateModal();
+        return true;
+      }
       if (state.exitOpen) {
         closeExitModal();
         return true;
@@ -1173,21 +1529,22 @@
         closeSearchModal();
         return true;
       }
+      state.focusZone = "list";
       if (state.screen === "servers") {
         if (state.episodes && state.episodes.length > 0 && state.episode) {
           state.screen = "episodes";
           state.index = state.indexStack.episodes || 0;
         } else {
-          state.screen = "items";
-          state.index = state.indexStack.items || 0;
+          state.screen = state.prevScreenBeforeDetail === "favorites" ? "favorites" : "items";
+          state.index = state.indexStack[state.screen] || 0;
         }
         render();
         return true;
       }
       if (state.screen === "episodes") {
         state.episodes = [];
-        state.screen = "items";
-        state.index = state.indexStack.items || 0;
+        state.screen = state.prevScreenBeforeDetail === "favorites" ? "favorites" : "items";
+        state.index = state.indexStack[state.screen] || 0;
         render();
         return true;
       }
@@ -1197,13 +1554,12 @@
         render();
         return true;
       }
-      if (state.screen === "sections") {
+      if (state.screen === "sections" || state.screen === "favorites") {
         state.screen = "sources";
         state.index = state.indexStack.sources || 0;
         render();
         return true;
       }
-      // Root screen ("sources"): prompt exit confirmation
       openExitModal();
       return true;
     }
@@ -1226,6 +1582,23 @@
 
     document.getElementById("searchCancelBtn").onclick = closeSearchModal;
     document.getElementById("backBtn").onclick = goBack;
+    document.getElementById("themeBtn").onclick = toggleThemeAction;
+    document.getElementById("updateBtn").onclick = () => {
+      if (state.availableUpdate) {
+        openUpdateModal(
+          state.availableUpdate.remoteVersion,
+          state.availableUpdate.currentVersion,
+          state.availableUpdate.message
+        );
+      } else {
+        triggerUpdateCheck();
+      }
+    };
+    document.getElementById("updateLaterBtn").onclick = closeUpdateModal;
+    document.getElementById("updateNowBtn").onclick = () => {
+      closeUpdateModal();
+      triggerUpdateCheck();
+    };
     document.getElementById("exitCancelBtn").onclick = closeExitModal;
     document.getElementById("exitConfirmBtn").onclick = confirmExitApp;
 
@@ -1242,7 +1615,34 @@
       await loadItemsPage(1);
     };
 
+    window.onUpdateAvailable = function (remoteVersion, currentVersion, message) {
+      openUpdateModal(remoteVersion, currentVersion, message);
+      window.onAndroidStatus(message || `يتوفر تحديث جديد (v${remoteVersion})`);
+    };
+
     window.onTvKey = function (key) {
+      if (state.updateOpen) {
+        if (key === "BACK") {
+          closeUpdateModal();
+          return true;
+        }
+        if (key === "LEFT" || key === "RIGHT" || key === "UP" || key === "DOWN") {
+          state.updateFocusIndex = state.updateFocusIndex === 0 ? 1 : 0;
+          updateUpdateModalFocus();
+          return true;
+        }
+        if (key === "OK") {
+          if (state.updateFocusIndex === 1) {
+            closeUpdateModal();
+            triggerUpdateCheck();
+          } else {
+            closeUpdateModal();
+          }
+          return true;
+        }
+        return true;
+      }
+
       if (state.exitOpen) {
         if (key === "BACK") {
           closeExitModal();
@@ -1260,6 +1660,7 @@
         }
         return true;
       }
+
       if (state.searchOpen) {
         if (key === "BACK") {
           closeSearchModal();
@@ -1267,11 +1668,74 @@
         }
         return false;
       }
-      if (key === "UP") { state.index--; render(); return true; }
-      if (key === "DOWN") { state.index++; render(); return true; }
-      if (key === "OK") { selectCurrent(); return true; }
-      if (key === "BACK") { return goBack(); }
-      if (key === "SEARCH" && state.source) { openSearchModal(); return true; }
+
+      if (state.focusZone === "topbar") {
+        const visibleBtns = getVisibleTopButtons();
+        if (key === "DOWN") {
+          state.focusZone = "list";
+          render();
+          return true;
+        }
+        if (key === "LEFT") {
+          state.topbarFocusIndex = (state.topbarFocusIndex + 1) % visibleBtns.length;
+          updateTopBarFocus();
+          return true;
+        }
+        if (key === "RIGHT") {
+          state.topbarFocusIndex = (state.topbarFocusIndex - 1 + visibleBtns.length) % visibleBtns.length;
+          updateTopBarFocus();
+          return true;
+        }
+        if (key === "OK") {
+          const btn = visibleBtns[state.topbarFocusIndex];
+          if (btn) btn.click();
+          return true;
+        }
+        if (key === "BACK") {
+          state.focusZone = "list";
+          render();
+          return true;
+        }
+        return true;
+      }
+
+      if (key === "UP") {
+        if (state.index === 0) {
+          state.focusZone = "topbar";
+          state.topbarFocusIndex = 0;
+          render();
+          return true;
+        }
+        state.index--;
+        render();
+        return true;
+      }
+      if (key === "DOWN") {
+        state.index++;
+        render();
+        return true;
+      }
+      if (key === "RIGHT") {
+        const list = getCurrentList();
+        const chosen = list[state.index];
+        if ((state.screen === "items" || state.screen === "favorites") && chosen && !chosen.isNextPage && !chosen.isPrevPage) {
+          toggleFavoriteItem(chosen);
+          render();
+          return true;
+        }
+        return true;
+      }
+      if (key === "OK") {
+        selectCurrent();
+        return true;
+      }
+      if (key === "BACK") {
+        return goBack();
+      }
+      if (key === "SEARCH" && state.source) {
+        openSearchModal();
+        return true;
+      }
       return false;
     };
 
@@ -1289,7 +1753,7 @@
     }
 
     window.addEventListener("keydown", (e) => {
-      if (state.exitOpen) {
+      if (state.updateOpen || state.exitOpen) {
         if (e.key === "Escape" || e.key === "Backspace") {
           e.preventDefault();
           window.onTvKey("BACK");
@@ -1311,12 +1775,21 @@
       }
       if (e.key === "ArrowUp") { e.preventDefault(); window.onTvKey("UP"); }
       else if (e.key === "ArrowDown") { e.preventDefault(); window.onTvKey("DOWN"); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); window.onTvKey("LEFT"); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); window.onTvKey("RIGHT"); }
       else if (e.key === "Enter") { e.preventDefault(); window.onTvKey("OK"); }
       else if (e.key === "Backspace" || e.key === "Escape") { e.preventDefault(); window.onTvKey("BACK"); }
     });
 
     function loadDynamicSources() {
-      let scripts = ["sources/akwam.js", "sources/faselhd.js", "sources/arabseed.js"];
+      let scripts = [
+        "sources/akwam.js",
+        "sources/faselhd.js",
+        "sources/arabseed.js",
+        "sources/aflamfree.js",
+        "sources/topcinema.js",
+        "sources/tuktukcinema.js"
+      ];
       if (window.AndroidBridge && typeof window.AndroidBridge.getAvailableSourceScripts === "function") {
         try {
           const parsed = JSON.parse(window.AndroidBridge.getAvailableSourceScripts());

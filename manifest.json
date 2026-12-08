@@ -1,10 +1,13 @@
 {
   "app": "Streamixy",
-  "version": 5,
+  "version": 6,
   "files": [
     "index.html",
     "sources/akwam.js",
     "sources/faselhd.js",
-    "sources/arabseed.js"
+    "sources/arabseed.js",
+    "sources/aflamfree.js",
+    "sources/topcinema.js",
+    "sources/tuktukcinema.js"
   ]
 }

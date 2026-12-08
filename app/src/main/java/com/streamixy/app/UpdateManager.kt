@@ -73,6 +73,52 @@ class UpdateManager(private val context: Context) {
         val message: String
     )
 
+    data class UpdateAvailability(
+        val hasUpdate: Boolean,
+        val remoteVersion: Int,
+        val currentVersion: Int,
+        val message: String
+    )
+
+    suspend fun checkForUpdateAvailability(): UpdateAvailability =
+        withContext(Dispatchers.IO) {
+            val currentVersion = getInstalledVersion()
+            try {
+                val bust = System.currentTimeMillis()
+                val manifestText = downloadText("$MANIFEST_URL?t=$bust")
+                    ?: return@withContext UpdateAvailability(
+                        hasUpdate = false,
+                        remoteVersion = currentVersion,
+                        currentVersion = currentVersion,
+                        message = "Streamixy جاهز (v$currentVersion)"
+                    )
+                val manifestJson = JSONObject(manifestText)
+                val remoteVersion = manifestJson.optInt("version", BuildConfig.VERSION_CODE)
+                if (remoteVersion > currentVersion) {
+                    UpdateAvailability(
+                        hasUpdate = true,
+                        remoteVersion = remoteVersion,
+                        currentVersion = currentVersion,
+                        message = "يتوفر تحديث جديد (v$remoteVersion)"
+                    )
+                } else {
+                    UpdateAvailability(
+                        hasUpdate = false,
+                        remoteVersion = remoteVersion,
+                        currentVersion = currentVersion,
+                        message = "Streamixy محدث (v$currentVersion)"
+                    )
+                }
+            } catch (_: Exception) {
+                UpdateAvailability(
+                    hasUpdate = false,
+                    remoteVersion = currentVersion,
+                    currentVersion = currentVersion,
+                    message = "Streamixy جاهز (v$currentVersion)"
+                )
+            }
+        }
+
     suspend fun checkAndApplyUpdate(force: Boolean = false): UpdateResult =
         withContext(Dispatchers.IO) {
             try {

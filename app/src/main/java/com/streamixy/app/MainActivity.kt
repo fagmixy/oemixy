@@ -113,10 +113,10 @@ class MainActivity : AppCompatActivity() {
                     if (!initialUpdateChecked) {
                         initialUpdateChecked = true
                         lifecycleScope.launch {
-                            val result = updateManager.checkAndApplyUpdate(force = false)
-                            notifyJsStatus(result.message)
-                            if (result.updated) {
-                                reloadEntryPage()
+                            val avail = updateManager.checkForUpdateAvailability()
+                            notifyJsStatus(avail.message)
+                            if (avail.hasUpdate) {
+                                notifyJsUpdateAvailable(avail.remoteVersion, avail.currentVersion, avail.message)
                             }
                         }
                     }
@@ -259,6 +259,16 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             webView.evaluateJavascript(
                 "if (window.onAndroidStatus) window.onAndroidStatus($escaped);",
+                null
+            )
+        }
+    }
+
+    private fun notifyJsUpdateAvailable(remoteVersion: Int, currentVersion: Int, message: String) {
+        val escaped = JSONObject.quote(message)
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "if (window.onUpdateAvailable) window.onUpdateAvailable($remoteVersion, $currentVersion, $escaped);",
                 null
             )
         }
@@ -613,6 +623,7 @@ class MainActivity : AppCompatActivity() {
                 result.put("ok", responseCode in 200..299)
                 result.put("status", responseCode)
                 result.put("url", currentUrl)
+                result.put("cookies", cookieMgr.getCookie(currentUrl).orEmpty())
                 result.put("body", responseBody)
                 result.put("userAgent", defaultBrowserUa)
                 result.put("needsChallengeFallback", needsChallengeFallback)

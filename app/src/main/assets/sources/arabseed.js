@@ -259,53 +259,177 @@
     return [];
   }
 
+  async function fetchQualityServerNodes(watchDoc, watchPageUrl, baseOrigin, postId, csrfToken, quality) {
+    const existing = Array.from(watchDoc.querySelectorAll(`.servers__list li[data-qu="${quality}"]`));
+    if (existing.length > 0 && existing.some((li) => li.getAttribute("data-link"))) {
+      return existing.map((li, idx) => ({
+        postId: li.getAttribute("data-post") || postId,
+        serverIdx: li.getAttribute("data-server") ?? String(idx),
+        quality: li.getAttribute("data-qu") || quality,
+        serverName: (li.getAttribute("data-server-name") || li.textContent || `سيرفر ${idx + 1}`).replace(/\s+/g, " ").trim(),
+        rawLink: (li.getAttribute("data-link") || "").trim()
+      }));
+    }
+
+    if (!postId || !csrfToken) return [];
+    try {
+      const formBody = `post_id=${encodeURIComponent(postId)}&quality=${encodeURIComponent(quality)}&csrf_token=${encodeURIComponent(csrfToken)}`;
+      const qRes = await window.StreamixyHttp.post(
+        `${baseOrigin}/get__quality__servers/`,
+        {
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          "X-Requested-With": "XMLHttpRequest",
+          Origin: baseOrigin,
+          Referer: watchPageUrl
+        },
+        formBody
+      );
+      if (!qRes.ok || !qRes.body) return [];
+      const parsed = JSON.parse(qRes.body);
+      if (parsed?.type !== "success" || !parsed?.html) return [];
+      const fragDoc = parseDoc(`<ul>${parsed.html}</ul>`);
+      return Array.from(fragDoc.querySelectorAll("li[data-server]")).map((li, idx) => ({
+        postId: li.getAttribute("data-post") || postId,
+        serverIdx: li.getAttribute("data-server") ?? String(idx),
+        quality: li.getAttribute("data-qu") || quality,
+        serverName: (li.getAttribute("data-server-name") || li.textContent || `سيرفر ${idx + 1}`).replace(/\s+/g, " ").trim(),
+        rawLink: (li.getAttribute("data-link") || "").trim()
+      }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function resolveAjaxServerLink(entry, baseOrigin, watchPageUrl, csrfToken) {
+    if (entry.rawLink) return entry.rawLink;
+    if (!entry.postId || !csrfToken) return "";
+    try {
+      const formBody = `post_id=${encodeURIComponent(entry.postId)}&quality=${encodeURIComponent(entry.quality)}&server=${encodeURIComponent(entry.serverIdx)}&csrf_token=${encodeURIComponent(csrfToken)}`;
+      const sRes = await window.StreamixyHttp.post(
+        `${baseOrigin}/get__watch__server/`,
+        {
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          "X-Requested-With": "XMLHttpRequest",
+          Origin: baseOrigin,
+          Referer: watchPageUrl
+        },
+        formBody
+      );
+      if (!sRes.ok || !sRes.body) return "";
+      const parsed = JSON.parse(sRes.body);
+      return parsed?.type === "success" && parsed?.server ? String(parsed.server).trim() : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
   async function extractServersFromDetailDoc(doc, baseUrl, pageUrl) {
     let watchDoc = doc;
     let watchPageUrl = pageUrl;
+    let watchHtml = "";
 
-    let serverNodes = Array.from(watchDoc.querySelectorAll(".servers__list li[data-link]"));
+    let serverNodes = Array.from(watchDoc.querySelectorAll(".servers__list li[data-link], .servers__list li[data-server]"));
 
     // On m.myseed.tv, movie & episode detail pages link to /watch/ where .servers__list lives
     if (serverNodes.length === 0) {
-      const watchAnchor =
-        doc.querySelector('a.watch__btn[href], a[href*="/watch/"]');
+      const watchAnchor = doc.querySelector('a.watch__btn[href], a[href*="/watch/"]');
       const watchHref = watchAnchor?.getAttribute("href")
         ? resolveUrl(watchAnchor.getAttribute("href"), baseUrl)
         : `${pageUrl.replace(/\/+$/, "")}/watch/`;
       if (watchHref) {
         const wRes = await fetchHtml(watchHref, pageUrl);
-        watchDoc = parseDoc(wRes.html);
+        watchHtml = wRes.html || "";
+        watchDoc = parseDoc(watchHtml);
         watchPageUrl = wRes.url || watchHref;
-        serverNodes = Array.from(watchDoc.querySelectorAll(".servers__list li[data-link]"));
+        serverNodes = Array.from(watchDoc.querySelectorAll(".servers__list li[data-link], .servers__list li[data-server]"));
+      }
+    } else {
+      watchHtml = watchDoc.documentElement?.innerHTML || "";
+    }
+
+    const watchOrigin = new URL(watchPageUrl).origin;
+    const csrfToken =
+      watchHtml.match(/csrf__token['"]\s*:\s*['"]([^'"]+)['"]/)?.[1] ||
+      "";
+    const postId =
+      watchHtml.match(/psot_id['"]\s*:\s*['"](\d+)['"]/)?.[1] ||
+      watchHtml.match(/post_id['"]\s*:\s*['"](\d+)['"]/)?.[1] ||
+      serverNodes[0]?.getAttribute("data-post") ||
+      "";
+
+    // Discover available qualities from .qualities__list (1080, 720, 480)
+    const discoveredQualities = Array.from(watchDoc.querySelectorAll(".qualities__list li[data-quality]"))
+      .map((li) => (li.getAttribute("data-quality") || "").trim())
+      .filter((q) => /^\d+$/.test(q));
+
+    const qualityOrder = Array.from(
+      new Set([...discoveredQualities, "1080", "720", "480"])
+    ).sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+
+    const servers = [];
+    const seenStreamKeys = new Set();
+
+    // Fetch quality lists (1080 -> 720 -> 480) and resolve top 4 reliable servers per quality
+    for (const qu of qualityOrder) {
+      if (discoveredQualities.length > 0 && !discoveredQualities.includes(qu)) continue;
+      const entries = await fetchQualityServerNodes(watchDoc, watchPageUrl, watchOrigin, postId, csrfToken, qu);
+      if (!entries.length) continue;
+
+      const candidateEntries = entries.slice(0, 4);
+      const resolvedBatch = await Promise.all(
+        candidateEntries.map(async (entry) => {
+          try {
+            const rawLink = await resolveAjaxServerLink(entry, watchOrigin, watchPageUrl, csrfToken);
+            if (!rawLink) return null;
+            const streams = await resolveStreamFromEmbed(rawLink, watchPageUrl);
+            if (!streams.length) return null;
+            return { entry, streams };
+          } catch (_) {
+            return null;
+          }
+        })
+      );
+
+      for (const item of resolvedBatch) {
+        if (!item) continue;
+        const { entry, streams } = item;
+        const key = `${qu}:${streams[0].url}`;
+        if (seenStreamKeys.has(key)) continue;
+        seenStreamKeys.add(key);
+        const quLabel = `${qu}p`;
+        servers.push({
+          name: `${entry.serverName} (${quLabel})`,
+          quality: quLabel,
+          streams
+        });
       }
     }
 
-    const servers = [];
-
-    // Prefer reliable direct resolvers first (Vidmoly, Vidara, Voe, Byse, MySeed direct)
-    for (let i = 0; i < Math.min(serverNodes.length, 8); i++) {
-      const li = serverNodes[i];
-      const rawLink = (li.getAttribute("data-link") || "").trim();
-      if (!rawLink) continue;
-      const serverName = (li.getAttribute("data-server-name") || li.textContent || `سيرفر ${i + 1}`)
-        .replace(/\s+/g, " ")
-        .trim();
-      const qu = (li.getAttribute("data-qu") || "").trim();
-      const quLabel = qu ? `${qu}p` : "";
-
-      try {
-        const streams = await resolveStreamFromEmbed(rawLink, watchPageUrl);
-        if (streams.length > 0) {
-          servers.push({
-            name: quLabel ? `${serverName} (${quLabel})` : serverName,
-            quality: quLabel || streams.map((s) => s.label).slice(0, 3).join(" / "),
-            streams
-          });
-        }
-      } catch (_) {}
+    // Fallback: direct DOM server nodes if quality loop produced nothing
+    if (servers.length === 0 && serverNodes.length > 0) {
+      for (let i = 0; i < Math.min(serverNodes.length, 6); i++) {
+        const li = serverNodes[i];
+        const rawLink = (li.getAttribute("data-link") || "").trim();
+        if (!rawLink) continue;
+        const serverName = (li.getAttribute("data-server-name") || li.textContent || `سيرفر ${i + 1}`)
+          .replace(/\s+/g, " ")
+          .trim();
+        const qu = (li.getAttribute("data-qu") || "").trim();
+        const quLabel = qu ? `${qu}p` : "";
+        try {
+          const streams = await resolveStreamFromEmbed(rawLink, watchPageUrl);
+          if (streams.length > 0) {
+            servers.push({
+              name: quLabel ? `${serverName} (${quLabel})` : serverName,
+              quality: quLabel || streams.map((s) => s.label).slice(0, 3).join(" / "),
+              streams
+            });
+          }
+        } catch (_) {}
+      }
     }
 
-    // Fallback iframe#video_frame if servers list produced nothing
+    // Last fallback iframe#video_frame if servers list produced nothing
     if (servers.length === 0) {
       const iframeSrc = watchDoc.querySelector("#video_frame")?.getAttribute("src") || "";
       if (iframeSrc) {

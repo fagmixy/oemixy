@@ -1,6 +1,7 @@
 package com.streamixy.app
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -28,6 +29,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -43,6 +45,7 @@ import okhttp3.OkHttpClient
 import org.json.JSONArray
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
@@ -58,6 +61,7 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_STREAM_TITLE = "extra_stream_title"
         const val EXTRA_DEFAULT_UA = "extra_default_ua"
 
+        private const val PREFS_RESUME = "streamixy_resume_positions"
         private const val FALLBACK_UA =
             "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     }
@@ -91,10 +95,12 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var trackSelector: DefaultTrackSelector
     private lateinit var playerView: PlayerView
     private lateinit var topOverlayBar: LinearLayout
+    private lateinit var speedButton: Button
     private lateinit var qualityButton: Button
     private lateinit var audioSubButton: Button
     private lateinit var resizeButton: Button
     private lateinit var titleTextView: TextView
+    private lateinit var streamInfoTextView: TextView
     private lateinit var loadingSpinner: ProgressBar
     private lateinit var seekBadge: TextView
     private lateinit var qualityOverlay: FrameLayout
@@ -109,11 +115,22 @@ class PlayerActivity : AppCompatActivity() {
     private var currentVariantIndex = 0
     private var selectedHlsHeight: Int? = null
     private var currentResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+    private var currentSpeed = 1.0f
+    private var videoResolutionLabel = ""
     private var savedPositionMs = 0L
+    private var resumeShownOnce = false
+    private var streamTitle = "Streamixy"
     private var defaultUa = FALLBACK_UA
+
     private val uiHandler = Handler(Looper.getMainLooper())
     private val hideBadgeRunnable = Runnable {
         if (::seekBadge.isInitialized) seekBadge.visibility = View.GONE
+    }
+    private val saveProgressRunnable = object : Runnable {
+        override fun run() {
+            persistCurrentPosition()
+            uiHandler.postDelayed(this, 5_000L)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,13 +139,15 @@ class PlayerActivity : AppCompatActivity() {
         hideSystemBars()
 
         defaultUa = intent.getStringExtra(EXTRA_DEFAULT_UA).orEmpty().ifBlank { FALLBACK_UA }
+        streamTitle = intent.getStringExtra(EXTRA_STREAM_TITLE).orEmpty().ifBlank { "Streamixy" }
+
         parseIntentStreams()
         if (streamVariants.isEmpty()) {
             finish()
             return
         }
 
-        val streamTitle = intent.getStringExtra(EXTRA_STREAM_TITLE).orEmpty().ifBlank { "Streamixy" }
+        savedPositionMs = loadSavedPosition()
 
         val rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -162,11 +181,11 @@ class PlayerActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(20), dp(10), dp(20), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC0A0F17"))
+                setColor(Color.parseColor("#D90A0F17"))
                 cornerRadius = dp(8).toFloat()
-                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+                setStroke(dp(1), Color.parseColor("#55FFFFFF"))
             }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -199,6 +218,37 @@ class PlayerActivity : AppCompatActivity() {
         if (player == null && streamVariants.isNotEmpty()) {
             initializePlayer(currentVariantIndex, seekPositionMs = savedPositionMs)
         }
+        uiHandler.postDelayed(saveProgressRunnable, 5_000L)
+    }
+
+    private fun resumePrefsKey(): String = "pos_${streamTitle.trim()}"
+
+    private fun loadSavedPosition(): Long {
+        val prefs = getSharedPreferences(PREFS_RESUME, Context.MODE_PRIVATE)
+        val pos = prefs.getLong(resumePrefsKey(), 0L)
+        return if (pos > 15_000L) pos else 0L
+    }
+
+    private fun persistCurrentPosition() {
+        val exo = player ?: return
+        val pos = exo.currentPosition
+        val dur = exo.duration
+        val prefs = getSharedPreferences(PREFS_RESUME, Context.MODE_PRIVATE).edit()
+        if (dur > 0 && pos >= dur - 20_000L) {
+            prefs.remove(resumePrefsKey())
+        } else if (pos > 15_000L) {
+            prefs.putLong(resumePrefsKey(), pos)
+        }
+        prefs.apply()
+    }
+
+    private fun formatTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.US, "%02d:%02d", m, s)
     }
 
     private fun parseIntentStreams() {
@@ -243,12 +293,12 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildTopOverlayBar(streamTitle: String): LinearLayout {
+    private fun buildTopOverlayBar(titleStr: String): LinearLayout {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(14))
-            setBackgroundColor(Color.parseColor("#C805070B"))
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setBackgroundColor(Color.parseColor("#D405070B"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -257,37 +307,47 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         val backBtn = createActionButton("رجوع") {
+            persistCurrentPosition()
             releasePlayer()
             finish()
         }
 
-        titleTextView = TextView(this).apply {
-            text = streamTitle
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), 0, dp(16), 0)
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, dp(14), 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        audioSubButton = createActionButton("الترجمة / الصوت") {
+        titleTextView = TextView(this).apply {
+            text = titleStr
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+        }
+
+        streamInfoTextView = TextView(this).apply {
+            text = "Streamixy Pro Player"
+            setTextColor(Color.parseColor("#9DB0C8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            maxLines = 1
+        }
+
+        titleCol.addView(titleTextView)
+        titleCol.addView(streamInfoTextView)
+
+        audioSubButton = createActionButton("الصوت / الترجمة") {
             openTracksMenu()
         }.apply {
             visibility = View.GONE
         }
 
-        val space0 = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(10), 1)
+        speedButton = createActionButton("السرعة: 1x") {
+            openSpeedMenu()
         }
 
         resizeButton = createActionButton("الحجم: ملائم") {
             toggleResizeMode()
-        }
-
-        val space = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(10), 1)
         }
 
         qualityButton = createActionButton("الجودة: تلقائي") {
@@ -295,26 +355,32 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         bar.addView(backBtn)
-        bar.addView(titleTextView)
+        bar.addView(titleCol)
         bar.addView(audioSubButton)
-        bar.addView(space0)
+        bar.addView(spacerView(8))
+        bar.addView(speedButton)
+        bar.addView(spacerView(8))
         bar.addView(resizeButton)
-        bar.addView(space)
+        bar.addView(spacerView(8))
         bar.addView(qualityButton)
         return bar
+    }
+
+    private fun spacerView(dpWidth: Int): View = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(dpWidth), 1)
     }
 
     private fun createActionButton(label: String, onClick: () -> Unit): Button {
         return Button(this).apply {
             text = label
             isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(Color.WHITE)
             isFocusable = true
             isFocusableInTouchMode = false
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            minHeight = dp(38)
-            minimumHeight = dp(38)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            minHeight = dp(36)
+            minimumHeight = dp(36)
             background = createFocusButtonDrawable()
             setOnClickListener { onClick() }
             setOnFocusChangeListener { v, hasFocus ->
@@ -363,7 +429,7 @@ class PlayerActivity : AppCompatActivity() {
                 setStroke(dp(1), Color.parseColor("#2A3547"))
             }
             isClickable = true
-            layoutParams = FrameLayout.LayoutParams(dp(360), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(380), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
 
         qualityHeading = TextView(this).apply {
@@ -456,6 +522,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         val backBtn = createActionButton("رجوع") {
+            persistCurrentPosition()
             releasePlayer()
             finish()
         }.apply {
@@ -528,13 +595,26 @@ class PlayerActivity : AppCompatActivity() {
             .build()
     }
 
+    private fun updateStreamInfoHeader() {
+        val variant = streamVariants.getOrNull(currentVariantIndex) ?: return
+        val kind = if (variant.url.contains(".m3u8", ignoreCase = true)) "HLS" else "MP4"
+        val parts = listOfNotNull(
+            variant.label.takeIf { it.isNotBlank() },
+            videoResolutionLabel.takeIf { it.isNotBlank() },
+            kind
+        )
+        streamInfoTextView.text = parts.joinToString(" • ")
+    }
+
     private fun initializePlayer(variantIdx: Int, seekPositionMs: Long) {
         releasePlayer()
         errorOverlay.visibility = View.GONE
         loadingSpinner.visibility = View.VISIBLE
+        videoResolutionLabel = ""
 
         currentVariantIndex = variantIdx.coerceIn(0, streamVariants.lastIndex)
         val variant = streamVariants[currentVariantIndex]
+        updateStreamInfoHeader()
 
         trackSelector = DefaultTrackSelector(this).apply {
             setParameters(
@@ -559,6 +639,7 @@ class PlayerActivity : AppCompatActivity() {
             .apply {
                 repeatMode = Player.REPEAT_MODE_OFF
                 playWhenReady = true
+                setPlaybackSpeed(currentSpeed)
                 setMediaItem(MediaItem.fromUri(variant.url))
                 prepare()
                 if (seekPositionMs > 0) {
@@ -571,9 +652,24 @@ class PlayerActivity : AppCompatActivity() {
                             Player.STATE_READY -> {
                                 loadingSpinner.visibility = View.GONE
                                 errorOverlay.visibility = View.GONE
+                                if (seekPositionMs > 15_000L && !resumeShownOnce) {
+                                    resumeShownOnce = true
+                                    showSeekBadge("تم الاستكمال من ${formatTime(seekPositionMs)}")
+                                }
                             }
-                            Player.STATE_ENDED -> loadingSpinner.visibility = View.GONE
+                            Player.STATE_ENDED -> {
+                                loadingSpinner.visibility = View.GONE
+                                getSharedPreferences(PREFS_RESUME, Context.MODE_PRIVATE)
+                                    .edit().remove(resumePrefsKey()).apply()
+                            }
                             else -> Unit
+                        }
+                    }
+
+                    override fun onVideoSizeChanged(videoSize: VideoSize) {
+                        if (videoSize.width > 0 && videoSize.height > 0) {
+                            videoResolutionLabel = "${videoSize.width}×${videoSize.height}"
+                            updateStreamInfoHeader()
                         }
                     }
 
@@ -603,15 +699,13 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun updateAudioSubVisibility() {
         val exo = player ?: return
-        var hasExtraTracks = false
         var audioCount = 0
         var textCount = 0
         for (group in exo.currentTracks.groups) {
             if (group.type == C.TRACK_TYPE_AUDIO && group.isSupported) audioCount += group.length
             if (group.type == C.TRACK_TYPE_TEXT && group.isSupported) textCount += group.length
         }
-        if (audioCount > 1 || textCount > 0) hasExtraTracks = true
-        audioSubButton.visibility = if (hasExtraTracks) View.VISIBLE else View.GONE
+        audioSubButton.visibility = if (audioCount > 1 || textCount > 0) View.VISIBLE else View.GONE
     }
 
     private fun collectQualityOptions(): List<QualityOption> {
@@ -700,12 +794,41 @@ class PlayerActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(8)
-                }
+                ).apply { bottomMargin = dp(8) }
             }
             if (firstBtn == null) firstBtn = btn
             if (opt.selected) selectedBtn = btn
+            qualityListLayout.addView(btn)
+        }
+
+        qualityOverlay.visibility = View.VISIBLE
+        (selectedBtn ?: firstBtn)?.requestFocus()
+    }
+
+    private fun openSpeedMenu() {
+        val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        qualityHeading.text = "سرعة التشغيل"
+        qualityListLayout.removeAllViews()
+
+        var firstBtn: Button? = null
+        var selectedBtn: Button? = null
+
+        for (sp in speeds) {
+            val label = if (sp == 1.0f) "1x (عادي)" else "${sp}x"
+            val isSel = kotlin.math.abs(currentSpeed - sp) < 0.01f
+            val btn = createActionButton(if (isSel) "✓ $label" else label) {
+                currentSpeed = sp
+                player?.setPlaybackSpeed(sp)
+                speedButton.text = if (sp == 1.0f) "السرعة: 1x" else "السرعة: ${sp}x"
+                closeMenuOverlay()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+            if (firstBtn == null) firstBtn = btn
+            if (isSel) selectedBtn = btn
             qualityListLayout.addView(btn)
         }
 
@@ -856,7 +979,7 @@ class PlayerActivity : AppCompatActivity() {
         seekBadge.text = text
         seekBadge.visibility = View.VISIBLE
         uiHandler.removeCallbacks(hideBadgeRunnable)
-        uiHandler.postDelayed(hideBadgeRunnable, 900)
+        uiHandler.postDelayed(hideBadgeRunnable, 1100)
     }
 
     private fun hideSystemBars() {
@@ -874,6 +997,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (errorOverlay.visibility == View.VISIBLE) {
             if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                persistCurrentPosition()
                 releasePlayer()
                 finish()
                 return true
@@ -921,6 +1045,7 @@ class PlayerActivity : AppCompatActivity() {
                 playerView.hideController()
                 return true
             }
+            persistCurrentPosition()
             releasePlayer()
             finish()
             return true
@@ -929,6 +1054,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun releasePlayer() {
+        persistCurrentPosition()
         player?.let {
             savedPositionMs = it.currentPosition.coerceAtLeast(0L)
         }
@@ -939,10 +1065,12 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        uiHandler.removeCallbacks(saveProgressRunnable)
         releasePlayer()
     }
 
     override fun onDestroy() {
+        uiHandler.removeCallbacks(saveProgressRunnable)
         uiHandler.removeCallbacks(hideBadgeRunnable)
         releasePlayer()
         super.onDestroy()
