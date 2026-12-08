@@ -90,7 +90,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun releasePlayer() {
-        playerView.player = null
+        if (::playerView.isInitialized) playerView.player = null
         player?.release()
         player = null
     }
