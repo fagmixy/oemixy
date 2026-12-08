@@ -1,6 +1,6 @@
 {
   "app": "Streamixy",
-  "version": 6,
+  "version": 7,
   "files": [
     "index.html",
     "sources/akwam.js",
