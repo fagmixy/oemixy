@@ -481,6 +481,18 @@
             }
           });
         }
+        if (typeof location !== "undefined" && location.protocol.startsWith("http")) {
+          try {
+            const res = await fetch("/api/fetch", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url, method, headers, body })
+            });
+            return await res.json();
+          } catch (err) {
+            return { ok: false, status: 0, body: "", error: String(err) };
+          }
+        }
         try {
           const res = await fetch(url, { method, headers });
           const text = await res.text();

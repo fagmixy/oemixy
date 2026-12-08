@@ -1,0 +1,12 @@
+{
+  "name": "streamixy",
+  "private": true,
+  "version": "3.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "start": "node dev-server.mjs",
+    "build": "node -e \"import('fs').then(fs=>{['app/src/main/assets/index.html','app/src/main/assets/sources/akwam.js','app/src/main/assets/sources/faselhd.js','app/src/main/assets/sources/arabseed.js'].forEach(f=>{if(!fs.existsSync(f))process.exit(1)});console.log('Streamixy assets verified');})\"",
+    "lint": "node --check dev-server.mjs"
+  }
+}
