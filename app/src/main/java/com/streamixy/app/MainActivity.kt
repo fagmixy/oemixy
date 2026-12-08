@@ -3,18 +3,26 @@ package com.streamixy.app
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CompletableDeferred
@@ -34,11 +42,15 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
+    private lateinit var cfOverlay: LinearLayout
+    private lateinit var cfStatusText: TextView
     private var challengeWebView: WebView? = null
     private lateinit var updateManager: UpdateManager
     private var initialUpdateChecked = false
     private lateinit var defaultBrowserUa: String
     private val webViewFetchMutex = Mutex()
+    @Volatile
+    private var cfCancelled = false
 
     @SuppressLint("SetJavaScriptEnabled", "AllowFileAccessFromFileURLs")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,6 +124,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        cfOverlay = buildCfOverlay()
+
+        rootContainer.addView(
+            cfOverlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
         rootContainer.addView(
             webView,
             FrameLayout.LayoutParams(
@@ -123,31 +144,98 @@ class MainActivity : AppCompatActivity() {
         loadEntryPage()
     }
 
+    private fun buildCfOverlay(): LinearLayout {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#F505070B"))
+            visibility = View.GONE
+            alpha = 0f
+            isClickable = false
+            isFocusable = false
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setBackgroundColor(Color.parseColor("#FF0E141E"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        cfStatusText = TextView(this).apply {
+            text = "التحقق من حماية الموقع — اضغط موافق إذا ظهر مربع التحقق"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val cancelBtn = Button(this).apply {
+            text = "إلغاء"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#263142"))
+                cornerRadius = dp(6).toFloat()
+            }
+            setOnClickListener {
+                cfCancelled = true
+                hideCfOverlay()
+            }
+        }
+
+        header.addView(cfStatusText)
+        header.addView(cancelBtn)
+        container.addView(header)
+        return container
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun getOrCreateChallengeWebView(): WebView {
         challengeWebView?.let { return it }
         val wv = WebView(this).apply {
-            alpha = 0f
-            isFocusable = false
-            isFocusableInTouchMode = false
-            isClickable = false
-            visibility = View.VISIBLE
+            isFocusable = true
+            isFocusableInTouchMode = true
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                @Suppress("DEPRECATION")
                 databaseEnabled = true
                 userAgentString = defaultBrowserUa
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
-                loadsImagesAutomatically = false
-                blockNetworkImage = true
+                loadsImagesAutomatically = true
+                blockNetworkImage = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             }
+            webChromeClient = WebChromeClient()
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         }
-        rootContainer.addView(wv, 0, FrameLayout.LayoutParams(1, 1))
+        cfOverlay.addView(
+            wv,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
         challengeWebView = wv
         return wv
+    }
+
+    private fun hideCfOverlay() {
+        cfOverlay.visibility = View.GONE
+        cfOverlay.alpha = 0f
+        cfOverlay.isClickable = false
+        cfOverlay.isFocusable = false
+        webView.bringToFront()
+        webView.requestFocus()
     }
 
     private fun loadEntryPage() {
@@ -195,6 +283,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (cfOverlay.visibility == View.VISIBLE && cfOverlay.alpha > 0.5f) {
+            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                cfCancelled = true
+                hideCfOverlay()
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
+        }
+
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> {
                 sendTvKey("UP") {}
@@ -233,13 +330,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isChallengeResponse(code: Int, cfHeader: String?, body: String): Boolean {
+        if (!cfHeader.isNullOrBlank()) return true
         if (code == 403 || code == 503 || code == 429) {
-            if (!cfHeader.isNullOrBlank()) return true
             if (body.contains("_cf_chl_opt", ignoreCase = true) ||
                 body.contains("Just a moment", ignoreCase = true) ||
                 body.contains("cf-browser-verification", ignoreCase = true) ||
+                body.contains("challenges.cloudflare.com", ignoreCase = true) ||
+                body.contains("Enable JavaScript and cookies to continue", ignoreCase = true) ||
                 body.contains("ddos-guard", ignoreCase = true) ||
-                body.contains("Checking your browser", ignoreCase = true)
+                body.contains("Checking your browser", ignoreCase = true) ||
+                body.contains("Attention Required", ignoreCase = true)
             ) {
                 return true
             }
@@ -249,12 +349,23 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun fetchViaWebView(
         urlStr: String,
-        headersMap: Map<String, String>
+        headersMap: Map<String, String>,
+        interactiveAllowed: Boolean
     ): JSONObject = webViewFetchMutex.withLock {
         val result = JSONObject()
+        cfCancelled = false
+        var overlayShown = false
+
         try {
             withContext(Dispatchers.Main) {
                 val wv = getOrCreateChallengeWebView()
+                // Start in full-size background layer behind main webView so Cloudflare executes normal viewport checks
+                cfOverlay.visibility = View.VISIBLE
+                cfOverlay.alpha = 0.02f
+                cfOverlay.isClickable = false
+                cfOverlay.isFocusable = false
+                webView.bringToFront()
+
                 val pageStarted = CompletableDeferred<Unit>()
                 wv.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
@@ -262,7 +373,6 @@ class MainActivity : AppCompatActivity() {
                         request: WebResourceRequest?
                     ): Boolean {
                         val nextUrl = request?.url?.toString().orEmpty()
-                        // Stay on HTTP/HTTPS only; block intent:// or ad schemes
                         return !nextUrl.startsWith("http://") && !nextUrl.startsWith("https://")
                     }
 
@@ -287,12 +397,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Poll until Cloudflare/JS challenge resolves and real content appears
             var finalUrl = urlStr
             var finalHtml = ""
-            val deadline = System.currentTimeMillis() + 15000L
+            val startTime = System.currentTimeMillis()
+            val maxWaitMs = if (interactiveAllowed) 45_000L else 14_000L
+            val deadline = startTime + maxWaitMs
 
-            while (System.currentTimeMillis() < deadline) {
+            while (System.currentTimeMillis() < deadline && !cfCancelled) {
                 delay(450)
                 val probe = withContext(Dispatchers.Main) {
                     val d = CompletableDeferred<String>()
@@ -310,6 +421,8 @@ class MainActivity : AppCompatActivity() {
                                         t.indexOf('ddos-guard') !== -1 ||
                                         h.indexOf('_cf_chl_opt') !== -1 ||
                                         h.indexOf('cf-browser-verification') !== -1 ||
+                                        h.indexOf('challenges.cloudflare.com') !== -1 ||
+                                        h.indexOf('Enable JavaScript and cookies to continue') !== -1 ||
                                         h.indexOf('Checking your browser before accessing') !== -1;
                                     return JSON.stringify({
                                         ready: document.readyState,
@@ -347,32 +460,54 @@ class MainActivity : AppCompatActivity() {
                 val html = obj.optString("html", "")
                 val u = obj.optString("url", urlStr)
 
-                if (!blocked && len > 500 && (ready == "complete" || ready == "interactive" || len > 2500)) {
+                if (!blocked && len > 600 && (ready == "complete" || ready == "interactive" || len > 2500)) {
                     finalUrl = u
                     finalHtml = html
                     CookieManager.getInstance().flush()
                     break
                 }
+
+                // If Cloudflare Turnstile requires user click, bring challenge overlay to foreground after 4 seconds
+                if (interactiveAllowed && !overlayShown && (System.currentTimeMillis() - startTime) > 4000L) {
+                    overlayShown = true
+                    withContext(Dispatchers.Main) {
+                        cfOverlay.alpha = 1f
+                        cfOverlay.isClickable = true
+                        cfOverlay.isFocusable = true
+                        cfOverlay.bringToFront()
+                        challengeWebView?.requestFocus()
+                    }
+                }
             }
 
             withContext(Dispatchers.Main) {
                 challengeWebView?.loadUrl("about:blank")
+                hideCfOverlay()
             }
 
-            val ok = finalHtml.isNotBlank()
+            val ok = finalHtml.isNotBlank() && !cfCancelled
             result.put("ok", ok)
             result.put("status", if (ok) 200 else 403)
             result.put("url", finalUrl)
             result.put("body", finalHtml)
             result.put("userAgent", defaultBrowserUa)
+            result.put("cfAttempted", true)
+            result.put("cancelled", cfCancelled)
             if (!ok) {
-                result.put("error", "تعذر تجاوز حماية الموقع عبر WebView")
+                result.put(
+                    "error",
+                    if (cfCancelled) "تم إلغاء التحقق" else "تعذر تجاوز حماية Cloudflare (HTTP 403)"
+                )
             }
         } catch (e: Exception) {
+            withContext(Dispatchers.Main) {
+                hideCfOverlay()
+            }
             result.put("ok", false)
             result.put("status", 0)
             result.put("url", urlStr)
             result.put("body", "")
+            result.put("cfAttempted", true)
             result.put("error", e.message ?: "WebView fetch error")
         }
         result
@@ -391,14 +526,12 @@ class MainActivity : AppCompatActivity() {
                 obj.keys().forEach { key ->
                     headersMap[key] = obj.optString(key, "")
                 }
-            } catch (_: Exception) {
-                // Ignore invalid JSON headers
-            }
+            } catch (_: Exception) {}
         }
 
         val forceWebView = headersMap["X-Use-WebView"] == "1" && method.equals("GET", ignoreCase = true)
         if (forceWebView) {
-            return fetchViaWebView(urlStr, headersMap)
+            return fetchViaWebView(urlStr, headersMap, interactiveAllowed = true)
         }
 
         val httpRes = withContext(Dispatchers.IO) {
@@ -422,12 +555,15 @@ class MainActivity : AppCompatActivity() {
                         setRequestProperty(
                             "Accept",
                             headersMap["Accept"]?.takeIf { it.isNotBlank() }
-                                ?: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+                                ?: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
                         )
                         setRequestProperty(
                             "Accept-Language",
                             headersMap["Accept-Language"]?.takeIf { it.isNotBlank() } ?: "ar,en-US;q=0.9,en;q=0.8"
                         )
+                        setRequestProperty("Sec-Fetch-Dest", "document")
+                        setRequestProperty("Sec-Fetch-Mode", "navigate")
+                        setRequestProperty("Sec-Fetch-Site", "none")
                         val existingCookies = cookieMgr.getCookie(currentUrl)
                         if (!existingCookies.isNullOrBlank()) {
                             setRequestProperty("Cookie", existingCookies)
@@ -492,7 +628,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (httpRes.optBoolean("needsChallengeFallback", false)) {
-            return fetchViaWebView(urlStr, headersMap)
+            return fetchViaWebView(urlStr, headersMap, interactiveAllowed = true)
         }
         return httpRes
     }
@@ -607,5 +743,13 @@ class MainActivity : AppCompatActivity() {
                 emptyList()
             }
         }
+    }
+
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
     }
 }

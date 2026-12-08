@@ -65,7 +65,7 @@ test('index.html and manifest.json enforce UI cleanliness, 24h clock, theme togg
   const html = fs.readFileSync('app/src/main/assets/index.html', 'utf8');
   const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
 
-  assert.equal(manifest.version, 4);
+  assert.equal(manifest.version, 5);
   assert.deepEqual(manifest.files, [
     'index.html',
     'sources/akwam.js',

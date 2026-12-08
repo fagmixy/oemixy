@@ -11,8 +11,8 @@ android {
         applicationId = "com.streamixy.app"
         minSdk = 21
         targetSdk = 35
-        versionCode = 4
-        versionName = "4.0"
+        versionCode = 5
+        versionName = "5.0"
     }
 
     signingConfigs {
@@ -25,10 +25,35 @@ android {
                 keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: ""
             } else {
                 val debugSigning = signingConfigs.getByName("debug")
-                storeFile = debugSigning.storeFile
-                storePassword = debugSigning.storePassword
-                keyAlias = debugSigning.keyAlias
-                keyPassword = debugSigning.keyPassword
+                val fallbackStore = debugSigning.storeFile
+                    ?: file("${layout.buildDirectory.get().asFile}/streamixy-release.jks")
+                if (!fallbackStore.exists()) {
+                    fallbackStore.parentFile?.mkdirs()
+                    val keytoolExe = listOfNotNull(
+                        System.getenv("JAVA_HOME")?.let { "$it/bin/keytool" },
+                        "keytool"
+                    ).firstOrNull { path ->
+                        path == "keytool" || file(path).exists()
+                    } ?: "keytool"
+                    val proc = ProcessBuilder(
+                        keytoolExe,
+                        "-genkeypair",
+                        "-v",
+                        "-keystore", fallbackStore.absolutePath,
+                        "-storepass", "android",
+                        "-keypass", "android",
+                        "-alias", "androiddebugkey",
+                        "-keyalg", "RSA",
+                        "-keysize", "2048",
+                        "-validity", "10000",
+                        "-dname", "CN=Streamixy,O=Streamixy,C=MA"
+                    ).redirectErrorStream(true).start()
+                    proc.waitFor()
+                }
+                storeFile = fallbackStore
+                storePassword = debugSigning.storePassword ?: "android"
+                keyAlias = debugSigning.keyAlias ?: "androiddebugkey"
+                keyPassword = debugSigning.keyPassword ?: "android"
             }
         }
     }

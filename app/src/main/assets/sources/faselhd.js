@@ -2,8 +2,7 @@
 (function () {
   const HOSTS = [
     "https://www.faselhd.cc",
-    "https://www.faselhd.club",
-    "https://www.faselhd.pro"
+    "https://www.faselhd.club"
   ];
 
   let activeHost = HOSTS[0];
@@ -44,7 +43,13 @@
       }
       try {
         const res = await window.StreamixyHttp.get(target, headers);
-        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status || 0}`);
+        if (!res.ok || !res.body) {
+          const err = new Error(res.error || `HTTP ${res.status || 0}`);
+          if (res.cancelled || res.cfAttempted) {
+            throw err;
+          }
+          throw err;
+        }
         if (host) activeHost = host;
         return {
           html: res.body,
@@ -54,6 +59,9 @@
         };
       } catch (e) {
         lastErr = e;
+        if (String(e.message || "").includes("إلغاء") || String(e.message || "").includes("Cloudflare")) {
+          break;
+        }
       }
     }
     throw lastErr || new Error("تعذر الاتصال بمصدر فاصل إعلاني");
