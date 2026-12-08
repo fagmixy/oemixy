@@ -19,18 +19,14 @@ class UpdateManager(private val context: Context) {
         private const val KEY_VERSION = "installed_version"
     }
 
-    private val otaDir: File
+    val otaDir: File
         get() = File(context.filesDir, "streamixy_ota").apply {
             if (!exists()) mkdirs()
         }
 
-    fun getLocalEntryFile(): File {
-        return File(otaDir, "index.html")
-    }
+    fun getLocalEntryFile(): File = File(otaDir, "index.html")
 
-    fun hasLocalOta(): Boolean {
-        return File(otaDir, "index.html").exists()
-    }
+    fun hasLocalOta(): Boolean = getLocalEntryFile().exists()
 
     fun getInstalledVersion(): Int {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -40,6 +36,16 @@ class UpdateManager(private val context: Context) {
     private fun saveInstalledVersion(version: Int) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putInt(KEY_VERSION, version).apply()
+    }
+
+    fun getOtaSourceFiles(): List<String> {
+        val sourcesDir = File(otaDir, "sources")
+        if (!sourcesDir.exists() || !sourcesDir.isDirectory) return emptyList()
+        return sourcesDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".js") }
+            ?.sortedBy { it.name }
+            ?.map { "sources/${it.name}" }
+            ?: emptyList()
     }
 
     data class UpdateResult(
@@ -80,20 +86,44 @@ class UpdateManager(private val context: Context) {
                     )
                 }
 
+                val stagingDir = File(context.filesDir, "streamixy_ota_staging")
+                if (stagingDir.exists()) stagingDir.deleteRecursively()
+                stagingDir.mkdirs()
+
+                val downloaded = mutableListOf<Pair<String, String>>()
                 for (i in 0 until filesArray.length()) {
                     val relPath = filesArray.getString(i).trim().removePrefix("/")
+                    if (relPath.isEmpty() || relPath.contains("..")) continue
                     val fileUrl = "$BASE_RAW_URL/$relPath?t=$bust"
                     val content = downloadText(fileUrl)
-                        ?: return@withContext UpdateResult(
-                            updated = false,
-                            version = currentVersion,
-                            message = "فشل تحميل الملف: $relPath"
-                        )
+                        ?: run {
+                            stagingDir.deleteRecursively()
+                            return@withContext UpdateResult(
+                                updated = false,
+                                version = currentVersion,
+                                message = "فشل تحميل الملف: $relPath"
+                            )
+                        }
+                    downloaded.add(relPath to content)
+                }
 
-                    val outFile = File(otaDir, relPath)
+                for ((relPath, content) in downloaded) {
+                    val outFile = File(stagingDir, relPath)
                     outFile.parentFile?.mkdirs()
                     outFile.writeText(content, Charsets.UTF_8)
                 }
+
+                // Clear old OTA sources so deleted/renamed sources don't linger
+                val oldSources = File(otaDir, "sources")
+                if (oldSources.exists()) oldSources.deleteRecursively()
+
+                for ((relPath, _) in downloaded) {
+                    val srcFile = File(stagingDir, relPath)
+                    val dstFile = File(otaDir, relPath)
+                    dstFile.parentFile?.mkdirs()
+                    srcFile.copyTo(dstFile, overwrite = true)
+                }
+                stagingDir.deleteRecursively()
 
                 saveInstalledVersion(remoteVersion)
                 UpdateResult(
@@ -116,7 +146,8 @@ class UpdateManager(private val context: Context) {
             requestMethod = "GET"
             connectTimeout = 10000
             readTimeout = 10000
-            setRequestProperty("User-Agent", "Streamixy-TV/1.0")
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Streamixy-TV/3.0")
         }
         return try {
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {

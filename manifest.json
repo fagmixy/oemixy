@@ -1,9 +1,10 @@
 {
   "app": "Streamixy",
-  "version": 2,
+  "version": 3,
   "files": [
     "index.html",
     "sources/akwam.js",
-    "sources/faselhd.js"
+    "sources/faselhd.js",
+    "sources/arabseed.js"
   ]
 }

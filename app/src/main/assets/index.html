@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Streamixy</title>
   <style>
     * {
@@ -14,11 +14,12 @@
     html, body {
       width: 100%;
       height: 100%;
-      background: #06080c;
+      background: #05070b;
       color: #f3f6fa;
       font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
       overflow: hidden;
       user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
 
     .app {
@@ -26,58 +27,122 @@
       height: 100%;
       display: flex;
       flex-direction: column;
-      padding: 16px 26px;
+      padding: 16px 24px 12px;
       gap: 12px;
+      background: radial-gradient(circle at 20% 10%, rgba(28, 38, 56, 0.22), rgba(5, 7, 11, 0.98) 65%);
     }
 
     .topbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid #19202b;
       padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      gap: 12px;
     }
 
     .brand {
-      font-size: 18px;
-      font-weight: 800;
+      font-size: 19px;
+      font-weight: 700;
       color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .meta-top {
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-shrink: 0;
+    }
+
+    .back-btn {
+      background: rgba(20, 27, 38, 0.8);
+      color: #f3f6fa;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+      padding: 5px 12px;
       font-size: 13px;
-      color: #8c99ab;
+      cursor: pointer;
     }
 
+    .back-btn:active,
+    .back-btn:hover {
+      background: #eaf0f8;
+      color: #06080c;
+    }
+
+    .clock-top {
+      font-size: 14px;
+      color: #c7d1df;
+      font-variant-numeric: tabular-nums;
+      direction: ltr;
+    }
+
+    /* Physically: LEFT = Preview/Poster (31%), RIGHT = Vertical List (1fr), FAR RIGHT = Vertical Hint */
     .workspace {
       flex: 1;
       display: grid;
-      grid-template-columns: 33% 67%;
-      gap: 22px;
+      grid-template-columns: 31% 1fr 24px;
+      direction: ltr;
+      gap: 20px;
       min-height: 0;
     }
 
-    .left-panel {
+    .preview-panel {
+      direction: rtl;
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 12px;
       min-height: 0;
+      overflow-y: auto;
+      padding-right: 4px;
     }
 
-    .poster-box {
+    .preview-panel::-webkit-scrollbar {
+      width: 0;
+    }
+
+    .source-badge-box {
       width: 100%;
-      height: 250px;
-      flex: 0 0 auto;
-      border-radius: 7px;
-      overflow: hidden;
-      background: #0e131b;
-      border: 1px solid #1d2633;
+      height: 120px;
+      border-radius: 10px;
+      background: rgba(27, 36, 51, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.09);
       display: flex;
       align-items: center;
       justify-content: center;
+      font-size: 20px;
+      font-weight: 700;
+      color: #dce4f0;
+      text-align: center;
+      padding: 12px;
     }
 
-    .poster-box img {
+    .poster-frame {
+      width: 100%;
+      max-width: 240px;
+      aspect-ratio: 2 / 3;
+      max-height: 54vh;
+      margin: 0;
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(16, 22, 32, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .nowrap-star {
+      display: inline-block;
+      white-space: nowrap;
+      direction: ltr;
+    }
+
+    .poster-frame img {
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -85,258 +150,393 @@
     }
 
     .poster-placeholder {
-      color: #6b788a;
+      color: #7c8a9e;
       font-size: 13px;
       text-align: center;
-      padding: 10px;
+      padding: 16px;
     }
 
-    .info-card {
-      background: #0e131b;
-      border: 1px solid #1e2836;
-      border-radius: 7px;
-      padding: 16px;
+    .info-block {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
     }
 
-    .info-card h2 {
-      font-size: 20px;
+    .info-title {
+      font-size: 17px;
+      font-weight: 700;
       color: #ffffff;
+      line-height: 1.35;
+    }
+
+    .info-meta {
+      font-size: 13px;
+      color: #f5b942;
+      font-weight: 600;
+      line-height: 1.4;
     }
 
     .info-line {
       font-size: 13px;
-      color: #9fb0c7;
-      line-height: 1.45;
+      color: #a9b7ca;
+      line-height: 1.5;
     }
 
-    .details-box {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-height: 0;
-    }
-
-    .item-title {
-      font-size: 15px;
-      font-weight: 700;
-      color: #ffffff;
-      line-height: 1.3;
-    }
-
-    .item-sub {
-      font-size: 12px;
-      color: #f5b942;
-      font-weight: 600;
-    }
-
-    .item-story {
-      font-size: 12px;
-      color: #b8c4d4;
-      line-height: 1.42;
+    .info-story {
+      font-size: 13px;
+      color: #c7d1df;
+      line-height: 1.55;
       display: -webkit-box;
-      -webkit-line-clamp: 4;
+      -webkit-line-clamp: 6;
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
 
-    .right-panel {
+    .list-panel {
+      direction: rtl;
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 6px;
       overflow-y: auto;
+      min-height: 0;
       padding-left: 4px;
+    }
+
+    .list-panel::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .list-panel::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 4px;
     }
 
     .row-item {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 7px 13px;
-      border-radius: 5px;
-      background: #0d1219;
-      border: 1px solid #171f29;
-      font-size: 13.5px;
-      line-height: 1.2;
+      gap: 12px;
+      padding: 11px 16px;
+      border-radius: 8px;
+      background: rgba(20, 27, 38, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #f3f6fa;
+      font-size: 15px;
+      line-height: 1.3;
       cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
     }
 
     .row-item.focused {
-      background: #f3f6fa;
+      background: #eaf0f8;
       color: #06080c;
       border-color: #ffffff;
       font-weight: 700;
-    }
-
-    .row-item.focused .row-meta {
-      color: #2b3648;
     }
 
     .row-title {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 74%;
+      flex: 1;
     }
 
     .row-meta {
-      font-size: 11.5px;
-      color: #93a1b5;
+      font-size: 12.5px;
+      color: #f5b942;
       white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .row-item.focused .row-meta {
+      color: #1f2937;
+    }
+
+    .side-hint {
+      direction: rtl;
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11.5px;
+      color: #7c8a9e;
+      letter-spacing: 0.2px;
     }
 
     .footer {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       font-size: 12px;
-      color: #798698;
-      border-top: 1px solid #141a23;
+      color: #7c8a9e;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
       padding-top: 6px;
+      gap: 12px;
+    }
+
+    .status-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .key-hint {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Search Modal */
+    .search-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 20px;
+    }
+
+    .search-overlay.open {
+      display: flex;
+    }
+
+    .search-box {
+      width: 100%;
+      max-width: 480px;
+      background: #0d121a;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .search-box h3 {
+      font-size: 17px;
+      color: #ffffff;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: #05070b;
+      color: #ffffff;
+      font-size: 15px;
+      outline: none;
+    }
+
+    .search-input:focus {
+      border-color: #ffffff;
+    }
+
+    .search-buttons {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+    }
+
+    .search-btn {
+      padding: 9px 18px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: #171f2d;
+      color: #ffffff;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .search-btn.primary {
+      background: #eaf0f8;
+      color: #06080c;
+      font-weight: 700;
+      border-color: #ffffff;
+    }
+
+    /* Mobile Portrait Responsive Layout */
+    @media (max-width: 719px) {
+      .app {
+        padding: 12px 14px 10px;
+        gap: 10px;
+      }
+
+      .brand {
+        font-size: 16px;
+      }
+
+      .workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+        direction: rtl;
+        gap: 12px;
+      }
+
+      .side-hint {
+        display: none;
+      }
+
+      .preview-panel {
+        flex-direction: row;
+        align-items: flex-start;
+        max-height: 170px;
+        gap: 12px;
+      }
+
+      .source-badge-box {
+        width: 96px;
+        height: 96px;
+        font-size: 13px;
+        flex-shrink: 0;
+      }
+
+      .poster-frame {
+        width: 100px;
+        height: 148px;
+        max-height: none;
+        margin: 0;
+      }
+
+      .info-story {
+        -webkit-line-clamp: 3;
+      }
+
+      .row-item {
+        padding: 10px 12px;
+        font-size: 14px;
+      }
+
+      .key-hint {
+        display: none;
+      }
     }
   </style>
 </head>
 <body>
   <div class="app">
-    <div class="topbar">
+    <header class="topbar">
       <div class="brand" id="headerTitle">Streamixy • قائمة المصادر</div>
-      <div class="meta-top">↑ ↓ تنقل • OK دخول • BACK رجوع</div>
-    </div>
+      <div class="top-actions">
+        <button type="button" class="back-btn" id="backBtn" style="display:none;">رجوع</button>
+        <div class="clock-top" id="clockLabel"></div>
+      </div>
+    </header>
 
-    <div class="workspace">
-      <div class="left-panel" id="leftPanel"></div>
-      <div class="right-panel" id="rightPanel"></div>
-    </div>
+    <main class="workspace">
+      <aside class="preview-panel" id="previewPanel"></aside>
+      <section class="list-panel" id="listPanel"></section>
+      <div class="side-hint" id="sideHint">اضغط OK للمشاهدة</div>
+    </main>
 
-    <div class="footer">
-      <span id="statusBar">Streamixy جاهز</span>
-      <span id="clockLabel"></span>
-    </div>
+    <footer class="footer">
+      <span class="status-text" id="statusBar">Streamixy جاهز</span>
+      <span class="key-hint">↑ ↓ تنقل • OK دخول • BACK رجوع</span>
+    </footer>
   </div>
 
-  <!-- ملفات المصادر تقدر تزيدها هنا أو تحقنها من التحديثات -->
-  <!-- مثال: <script src="sources/akwam.js"></script> -->
+  <div class="search-overlay" id="searchOverlay">
+    <form class="search-box" id="searchForm">
+      <h3 id="searchTitle">البحث داخل المصدر</h3>
+      <input
+        type="search"
+        class="search-input"
+        id="searchInput"
+        placeholder="اكتب اسم الفيلم أو المسلسل..."
+        autocomplete="off"
+      />
+      <div class="search-buttons">
+        <button type="button" class="search-btn" id="searchCancelBtn">إلغاء</button>
+        <button type="submit" class="search-btn primary">بحث</button>
+      </div>
+    </form>
+  </div>
+
   <script>
-    const DEMO_POSTER = "https://image.tmdb.org/t/p/w500/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg";
+    // Native CORS-free HTTP bridge for all source scripts
+    (function setupNativeHttpBridge() {
+      const pending = new Map();
+      let seq = 0;
 
-    function createDemoProvider(cfg) {
-      return {
-        id: cfg.id,
-        name: cfg.name,
-        shortName: cfg.shortName,
-        status: cfg.status,
-        content: cfg.content,
-        speed: cfg.speed,
-        desc: cfg.desc,
-        async getSections() {
-          return cfg.sections;
-        },
-        async getItems(section) {
-          return Array.from({ length: 11 }, (_, idx) => {
-            const n = idx + 1;
-            return {
-              title: `${section.title} — عنصر ${n} (2025)`,
-              quality: n % 2 === 0 ? "1080p" : "720p",
-              rating: `${(6.3 + (n % 32) * 0.1).toFixed(1)} ★`,
-              genre: `${cfg.shortName} • ${section.title}`,
-              poster: n === 1 ? DEMO_POSTER : "",
-              story: `تفاصيل العنصر ${n} داخل قسم ${section.title} من مصدر ${cfg.shortName}.`,
-              streams: [
-                { server: `${cfg.shortName} • سيرفر 1`, url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4" },
-                { server: `${cfg.shortName} • سيرفر 2`, url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4" }
-              ]
-            };
-          });
-        },
-        async getStreams(item) {
-          return item.streams || [];
-        }
+      window.__onNativeHttp = function (callbackId, result) {
+        const entry = pending.get(callbackId);
+        if (!entry) return;
+        pending.delete(callbackId);
+        entry.resolve(result || { ok: false, status: 0, body: "" });
       };
-    }
 
-    // كيبقى هنا غير سجل المصادر (Providers Registry) بلا أقسام ثابتة في index.html
-    window.StreamixySources = window.StreamixySources || {
-      akwam: createDemoProvider({
-        id: "akwam",
-        name: "(المصدر الرئيسي) أكوام • Akwam",
-        shortName: "أكوام • AKWAM",
-        status: "متصل • سريع",
-        content: "أقسام مصدر أكوام الخاصة",
-        speed: "عالية • بدون إعلانات",
-        desc: "المصدر الأول؛ أقسامه كتيجي من مصدر Akwam نفسه.",
-        sections: [
-          { id: "ak-movies-ar", title: "أفلام عربية" },
-          { id: "ak-movies-en", title: "أفلام أجنبية" },
-          { id: "ak-series", title: "مسلسلات" },
-          { id: "ak-shows", title: "تلفزيون" }
-        ]
-      }),
-      faselhd: createDemoProvider({
-        id: "faselhd",
-        name: "فاصل إعلاني • FaselHD",
-        shortName: "فاصل إعلاني • FaselHD",
-        status: "متصل • سريع",
-        content: "أقسام مصدر FaselHD الخاصة",
-        speed: "عالية • بدون إعلانات",
-        desc: "أقسامه كتيجي من مصدر FaselHD نفسه.",
-        sections: [
-          { id: "fh-movies", title: "الأفلام" },
-          { id: "fh-series", title: "المسلسلات" },
-          { id: "fh-anime", title: "الأنمي" }
-        ]
-      }),
-      arabseed: createDemoProvider({
-        id: "arabseed",
-        name: "عرب سيد • ArabSeed",
-        shortName: "عرب سيد • ArabSeed",
-        status: "متصل",
-        content: "أقسام مصدر ArabSeed الخاصة",
-        speed: "جيدة • بدون إعلانات",
-        desc: "أقسامه كتيجي من مصدر ArabSeed نفسه.",
-        sections: [
-          { id: "as-movies", title: "أفلام" },
-          { id: "as-series", title: "مسلسلات" },
-          { id: "as-ramadan", title: "مسلسلات رمضان" }
-        ]
-      }),
-      topcinema: createDemoProvider({
-        id: "topcinema",
-        name: "توب سينما • TopCinema",
-        shortName: "توب سينما • TopCinema",
-        status: "متصل",
-        content: "أقسام مصدر TopCinema الخاصة",
-        speed: "جيدة • بدون إعلانات",
-        desc: "أقسامه كتيجي من مصدر TopCinema نفسه.",
-        sections: [
-          { id: "tc-movies", title: "أفلام" },
-          { id: "tc-series", title: "مسلسلات" }
-        ]
-      })
-    };
+      async function request(method, url, headers = {}, body = "") {
+        if (window.AndroidBridge && typeof window.AndroidBridge.fetchUrl === "function") {
+          const id = `req_${++seq}_${Date.now()}`;
+          return new Promise((resolve) => {
+            pending.set(id, { resolve });
+            try {
+              window.AndroidBridge.fetchUrl(id, url, method, JSON.stringify(headers || {}), body || "");
+            } catch (e) {
+              pending.delete(id);
+              resolve({ ok: false, status: 0, body: "", error: String(e) });
+            }
+          });
+        }
+        try {
+          const res = await fetch(url, { method, headers });
+          const text = await res.text();
+          return { ok: res.ok, status: res.status, url: res.url, body: text };
+        } catch (err) {
+          return { ok: false, status: 0, body: "", error: String(err) };
+        }
+      }
+
+      window.StreamixyHttp = {
+        get: (url, headers) => request("GET", url, headers, ""),
+        post: (url, headers, body) => request("POST", url, headers, body)
+      };
+    })();
+
+    window.StreamixySources = window.StreamixySources || {};
 
     const state = {
-      screen: "sources", // "sources" | "sections" | "items" | "servers"
+      screen: "sources", // "sources" | "sections" | "items" | "episodes" | "servers"
       source: null,
       sections: [],
       section: null,
+      searchQuery: "",
+      page: 1,
+      hasNext: false,
       items: [],
       item: null,
-      streams: [],
+      detail: null,
+      episodes: [],
+      episode: null,
+      servers: [],
       index: 0,
-      loading: false
+      indexStack: {},
+      loading: false,
+      searchOpen: false
     };
 
+    function getVersionLabel() {
+      if (window.AndroidBridge && typeof window.AndroidBridge.getInstalledVersion === "function") {
+        return `v${window.AndroidBridge.getInstalledVersion()}`;
+      }
+      return "v3";
+    }
+
     function getSourceList() {
-      const list = Object.values(window.StreamixySources || {});
+      const list = Object.values(window.StreamixySources || {}).sort(
+        (a, b) => (a.order || 99) - (b.order || 99)
+      );
       list.push({
         id: "__update__",
-        name: "التحقق من التحديثات • fagmixy/streamixy",
+        name: "التحديثات • fagmixy/streamixy",
         shortName: "تحديث Streamixy",
-        status: "جاهز",
+        status: "جاهز للتحقق",
         content: "تحديث الواجهة وملفات المصادر",
-        speed: "مباشر",
-        desc: "جلب أحدث ملفات الواجهة والمصادر من GitHub.",
+        speed: "مباشر من GitHub",
+        desc: "جلب أحدث التحديثات والمصادر الجديدة مباشرة من مستودع fagmixy/streamixy بدون الحاجة لإعادة تثبيت التطبيق.",
         isUpdateAction: true
       });
       return list;
@@ -344,116 +544,255 @@
 
     function getCurrentList() {
       if (state.screen === "sources") return getSourceList();
-      if (state.screen === "sections") return state.sections;
-      if (state.screen === "items") return state.items;
-      if (state.screen === "servers") return state.streams;
+      if (state.screen === "sections") {
+        return [
+          { id: "__search__", title: "البحث (Search)", isSearchAction: true },
+          ...state.sections
+        ];
+      }
+      if (state.screen === "items") {
+        const list = [...state.items];
+        if (state.page > 1) {
+          list.unshift({ id: "__prev_page__", title: `الصفحة السابقة (${state.page - 1})`, isPrevPage: true });
+        }
+        if (state.hasNext) {
+          list.push({ id: "__next_page__", title: `الصفحة التالية (${state.page + 1})`, isNextPage: true });
+        }
+        return list;
+      }
+      if (state.screen === "episodes") return state.episodes;
+      if (state.screen === "servers") return state.servers;
       return [];
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
 
     function render() {
       const list = getCurrentList();
-      if (!list.length) return;
+      const headerTitle = document.getElementById("headerTitle");
+      const previewPanel = document.getElementById("previewPanel");
+      const listPanel = document.getElementById("listPanel");
+      const backBtn = document.getElementById("backBtn");
+      const sideHint = document.getElementById("sideHint");
+
+      backBtn.style.display = state.screen === "sources" ? "none" : "inline-block";
+
+      if (!list.length) {
+        listPanel.innerHTML = `<div class="row-item focused"><span class="row-title">لا توجد عناصر متاحة حالياً</span></div>`;
+        return;
+      }
 
       if (state.index < 0) state.index = list.length - 1;
       if (state.index >= list.length) state.index = 0;
 
-      const headerTitle = document.getElementById("headerTitle");
-      const leftPanel = document.getElementById("leftPanel");
-      const rightPanel = document.getElementById("rightPanel");
-
-      leftPanel.innerHTML = "";
-      rightPanel.innerHTML = "";
+      previewPanel.innerHTML = "";
+      listPanel.innerHTML = "";
 
       if (state.screen === "sources") {
         const s = list[state.index];
         headerTitle.textContent = "Streamixy • قائمة المصادر";
-        leftPanel.innerHTML = `
-          <div class="info-card">
-            <h2>${s.shortName}</h2>
-            <div class="info-line">الحالة: ${s.status}</div>
-            <div class="info-line">المحتوى: ${s.content}</div>
-            <div class="info-line">السرعة: ${s.speed}</div>
-            <div class="info-line">${s.desc}</div>
+        sideHint.textContent = "اضغط OK لفتح المصدر";
+        previewPanel.innerHTML = `
+          <div class="source-badge-box">${escapeHtml(s.shortName)}</div>
+          <div class="info-block">
+            <div class="info-title">${escapeHtml(s.name)}</div>
+            <div class="info-line">الحالة: ${escapeHtml(s.status)}</div>
+            <div class="info-line">المحتوى: ${escapeHtml(s.content)}</div>
+            <div class="info-line">السرعة: ${escapeHtml(s.speed)}</div>
+            <div class="info-story">${escapeHtml(s.desc)}</div>
           </div>
         `;
         list.forEach((src, idx) => {
           const row = document.createElement("div");
           row.className = "row-item" + (idx === state.index ? " focused" : "");
-          row.innerHTML = `<span class="row-title">${src.name}</span>`;
-          row.onclick = () => { state.index = idx; selectCurrent(); };
-          rightPanel.appendChild(row);
+          row.innerHTML = `<span class="row-title">${escapeHtml(src.name)}</span>`;
+          row.onclick = () => {
+            state.index = idx;
+            selectCurrent();
+          };
+          listPanel.appendChild(row);
         });
       }
 
       if (state.screen === "sections") {
         const sec = list[state.index];
-        headerTitle.textContent = `Streamixy • ${state.source.shortName} • الأقسام`;
-        leftPanel.innerHTML = `
-          <div class="info-card">
-            <h2>${sec.title}</h2>
-            <div class="info-line">المصدر: ${state.source.shortName}</div>
-            <div class="info-line">قسم خاص بالمصدر المختار.</div>
+        headerTitle.textContent = `Streamixy • ${state.source.shortName}`;
+        sideHint.textContent = "اضغط OK لفتح القسم";
+        previewPanel.innerHTML = `
+          <div class="source-badge-box">${escapeHtml(state.source.shortName)}</div>
+          <div class="info-block">
+            <div class="info-title">${escapeHtml(sec.title)}</div>
+            <div class="info-line">المصدر: ${escapeHtml(state.source.name)}</div>
+            <div class="info-line">عدد الأقسام: ${state.sections.length}</div>
+            <div class="info-story">${sec.isSearchAction ? "ابحث عن أي فيلم أو مسلسل داخل هذا المصدر مباشرة بدون إعلانات." : "الأقسام مستخرجة مباشرة من ملف المصدر الخاص بالموقع."}</div>
           </div>
         `;
         list.forEach((s, idx) => {
           const row = document.createElement("div");
           row.className = "row-item" + (idx === state.index ? " focused" : "");
-          row.innerHTML = `<span class="row-title">${s.title}</span>`;
-          row.onclick = () => { state.index = idx; selectCurrent(); };
-          rightPanel.appendChild(row);
+          row.innerHTML = `<span class="row-title">${escapeHtml(s.title)}</span>`;
+          row.onclick = () => {
+            state.index = idx;
+            selectCurrent();
+          };
+          listPanel.appendChild(row);
         });
       }
 
       if (state.screen === "items") {
         const m = list[state.index];
-        headerTitle.textContent = `Streamixy • ${state.source.shortName} • ${state.section.title}`;
+        const secLabel = state.searchQuery ? `بحث: ${state.searchQuery}` : state.section.title;
+        headerTitle.textContent = `Streamixy • ${secLabel}`;
+        sideHint.textContent = `صفحة ${state.page} • اضغط OK للمشاهدة`;
 
-        const posterHtml = m.poster
-          ? `<img src="${m.poster}" alt="${m.title}" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
-          : `<div class="poster-placeholder">أفيش العنصر يظهر عند التوفر</div>`;
+        if (m.isNextPage || m.isPrevPage) {
+          previewPanel.innerHTML = `
+            <div class="source-badge-box">${escapeHtml(secLabel)}</div>
+            <div class="info-block">
+              <div class="info-title">${escapeHtml(m.title)}</div>
+              <div class="info-line">اضغط OK للانتقال إلى الصفحة المطلوبة</div>
+            </div>
+          `;
+        } else {
+          const posterHtml = m.poster
+            ? `<img src="${escapeHtml(m.poster)}" alt="${escapeHtml(m.title)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
+            : `<div class="poster-placeholder">لا يوجد أفيش</div>`;
+          const ratingFormatted = m.rating ? `<span class="nowrap-star">★ ${escapeHtml(m.rating.replace('★', '').trim())}</span>` : "";
+          const metaParts = [m.genre, m.quality].filter(Boolean).map(escapeHtml);
+          if (ratingFormatted) metaParts.push(ratingFormatted);
+          previewPanel.innerHTML = `
+            <div class="poster-frame">${posterHtml}</div>
+            <div class="info-block">
+              <div class="info-title">${escapeHtml(m.title)}</div>
+              ${metaParts.length ? `<div class="info-meta">${metaParts.join(" • ")}</div>` : ""}
+              <div class="info-story">${escapeHtml(m.story || "اضغط OK لعرض القصة الكاملة والحلقات أو سيرفرات التشغيل.")}</div>
+            </div>
+          `;
+        }
 
-        leftPanel.innerHTML = `
-          <div class="poster-box">${posterHtml}</div>
-          <div class="details-box">
-            <div class="item-title">${m.title}</div>
-            <div class="item-sub">${m.genre || ""} • ${m.rating || ""} • ${m.quality || ""}</div>
-            <div class="item-story">${m.story || ""}</div>
-          </div>
-        `;
-
-        list.forEach((item, idx) => {
+        list.forEach((entry, idx) => {
           const row = document.createElement("div");
           row.className = "row-item" + (idx === state.index ? " focused" : "");
-          row.innerHTML = `<span class="row-title">${item.title} • ${item.quality || ""} • ${item.rating || ""}</span>`;
-          row.onclick = () => { state.index = idx; selectCurrent(); };
-          rightPanel.appendChild(row);
+          if (entry.isNextPage || entry.isPrevPage) {
+            row.innerHTML = `<span class="row-title">${escapeHtml(entry.title)}</span>`;
+          } else {
+            const rRating = entry.rating ? `<span class="nowrap-star">★ ${escapeHtml(entry.rating.replace('★', '').trim())}</span>` : "";
+            const rightMetaParts = [entry.quality ? escapeHtml(entry.quality) : "", rRating].filter(Boolean);
+            row.innerHTML = `
+              <span class="row-title">${escapeHtml(entry.title)}</span>
+              ${rightMetaParts.length ? `<span class="row-meta">${rightMetaParts.join(" • ")}</span>` : ""}
+            `;
+          }
+          row.onclick = () => {
+            state.index = idx;
+            selectCurrent();
+          };
+          listPanel.appendChild(row);
+        });
+      }
+
+      if (state.screen === "episodes") {
+        const d = state.detail || state.item;
+        const ep = list[state.index];
+        headerTitle.textContent = `Streamixy • ${d.title}`;
+        sideHint.textContent = "اضغط OK لاختيار السيرفر";
+        const posterUrl = ep.poster || d.poster || "";
+        const posterHtml = posterUrl
+          ? `<img src="${escapeHtml(posterUrl)}" alt="${escapeHtml(d.title)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
+          : `<div class="poster-placeholder">لا يوجد أفيش</div>`;
+        previewPanel.innerHTML = `
+          <div class="poster-frame">${posterHtml}</div>
+          <div class="info-block">
+            <div class="info-title">${escapeHtml(d.title)}</div>
+            ${d.meta ? `<div class="info-meta">${escapeHtml(d.meta)}</div>` : ""}
+            <div class="info-story">${escapeHtml(d.story || "")}</div>
+          </div>
+        `;
+        list.forEach((episode, idx) => {
+          const row = document.createElement("div");
+          row.className = "row-item" + (idx === state.index ? " focused" : "");
+          row.innerHTML = `
+            <span class="row-title">${escapeHtml(episode.title)}</span>
+            <span class="row-meta">حلقة ${episode.number || idx + 1}</span>
+          `;
+          row.onclick = () => {
+            state.index = idx;
+            selectCurrent();
+          };
+          listPanel.appendChild(row);
         });
       }
 
       if (state.screen === "servers") {
-        const m = state.item;
-        headerTitle.textContent = `Streamixy • السيرفرات • ${m.title}`;
-        leftPanel.innerHTML = `
-          <div class="info-card">
-            <h2>${m.title}</h2>
-            <div class="info-line">${m.genre || ""} • ${m.rating || ""} • ${m.quality || ""}</div>
-            <div class="info-line">${m.story || ""}</div>
+        const d = state.detail || state.item;
+        const activeTitle = state.episode ? `${d.title} - ${state.episode.title}` : d.title;
+        headerTitle.textContent = `Streamixy • السيرفرات • ${activeTitle}`;
+        sideHint.textContent = "اضغط OK للتشغيل في ExoPlayer";
+        const posterUrl = d.poster || state.item?.poster || "";
+        const posterHtml = posterUrl
+          ? `<img src="${escapeHtml(posterUrl)}" alt="${escapeHtml(activeTitle)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
+          : `<div class="poster-placeholder">لا يوجد أفيش</div>`;
+        previewPanel.innerHTML = `
+          <div class="poster-frame">${posterHtml}</div>
+          <div class="info-block">
+            <div class="info-title">${escapeHtml(activeTitle)}</div>
+            ${d.meta ? `<div class="info-meta">${escapeHtml(d.meta)}</div>` : ""}
+            <div class="info-story">${escapeHtml(d.story || "يمكنك تغيير الجودة من داخل مشغل ExoPlayer أثناء المشاهدة.")}</div>
           </div>
         `;
-        list.forEach((st, idx) => {
+        list.forEach((srv, idx) => {
           const row = document.createElement("div");
           row.className = "row-item" + (idx === state.index ? " focused" : "");
           row.innerHTML = `
-            <span class="row-title">${idx + 1}. ${st.server}</span>
-            <span class="row-meta">ExoPlayer</span>
+            <span class="row-title">${idx + 1}. ${escapeHtml(srv.name)}</span>
+            <span class="row-meta">${escapeHtml(srv.quality || "ExoPlayer")}</span>
           `;
-          row.onclick = () => { state.index = idx; selectCurrent(); };
-          rightPanel.appendChild(row);
+          row.onclick = () => {
+            state.index = idx;
+            selectCurrent();
+          };
+          listPanel.appendChild(row);
         });
       }
 
-      const active = rightPanel.children[state.index];
+      const active = listPanel.children[state.index];
       if (active) active.scrollIntoView({ block: "nearest" });
+    }
+
+    async function loadItemsPage(page) {
+      if (state.loading) return;
+      state.loading = true;
+      window.onAndroidStatus(
+        state.searchQuery
+          ? `جاري البحث عن "${state.searchQuery}"...`
+          : `جاري جلب ${state.section.title} (صفحة ${page})...`
+      );
+      try {
+        const result = state.searchQuery
+          ? await state.source.search(state.searchQuery, page)
+          : await state.source.getItems(state.section, page);
+        state.page = page;
+        state.items = result?.items || [];
+        state.hasNext = Boolean(result?.hasNext);
+        state.screen = "items";
+        state.index = 0;
+        render();
+        window.onAndroidStatus(
+          state.items.length
+            ? `تم تحميل ${state.items.length} عنصر (صفحة ${page})`
+            : "لم يتم العثور على نتائج"
+        );
+      } catch (err) {
+        window.onAndroidStatus(`خطأ: ${err?.message || "تعذر جلب البيانات"}`);
+      } finally {
+        state.loading = false;
+      }
     }
 
     async function selectCurrent() {
@@ -467,56 +806,94 @@
           if (window.AndroidBridge && typeof window.AndroidBridge.checkUpdates === "function") {
             window.AndroidBridge.checkUpdates();
           } else {
-            window.onAndroidStatus("التحقق من التحديثات متاح داخل تطبيق Streamixy");
+            window.onAndroidStatus("التحقق من التحديثات متاح داخل تطبيق Android");
           }
           return;
         }
-        state.loading = true;
-        window.onAndroidStatus(`جاري جلب أقسام ${chosen.shortName}...`);
-        try {
-          const secs = await chosen.getSections();
-          state.source = chosen;
-          state.sections = secs || [];
-          state.screen = "sections";
-          state.index = 0;
-          render();
-          window.onAndroidStatus(`أقسام ${chosen.shortName}: ${state.sections.length}`);
-        } finally {
-          state.loading = false;
-        }
+        state.indexStack.sources = state.index;
+        state.source = chosen;
+        state.sections = chosen.getSections() || [];
+        state.screen = "sections";
+        state.index = 0;
+        render();
+        window.onAndroidStatus(`${chosen.shortName} • ${state.sections.length} قسم`);
         return;
       }
 
       if (state.screen === "sections") {
+        state.indexStack.sections = state.index;
+        if (chosen.isSearchAction) {
+          openSearchModal();
+          return;
+        }
+        state.section = chosen;
+        state.searchQuery = "";
+        await loadItemsPage(1);
+        return;
+      }
+
+      if (state.screen === "items") {
+        if (chosen.isNextPage) {
+          await loadItemsPage(state.page + 1);
+          return;
+        }
+        if (chosen.isPrevPage) {
+          await loadItemsPage(Math.max(1, state.page - 1));
+          return;
+        }
+
+        state.indexStack.items = state.index;
         state.loading = true;
-        window.onAndroidStatus(`جاري جلب محتوى ${chosen.title}...`);
+        window.onAndroidStatus(`جاري جلب تفاصيل ${chosen.title}...`);
         try {
-          const items = await state.source.getItems(chosen);
-          state.section = chosen;
-          state.items = items || [];
-          state.screen = "items";
-          state.index = 0;
-          render();
-          window.onAndroidStatus(`${chosen.title}: ${state.items.length} عنصر`);
+          const detail = await state.source.getDetails(chosen);
+          state.item = chosen;
+          state.detail = detail;
+          state.episode = null;
+
+          if (detail.type === "series" && detail.episodes && detail.episodes.length > 0) {
+            state.episodes = detail.episodes;
+            state.screen = "episodes";
+            state.index = 0;
+            render();
+            window.onAndroidStatus(`${detail.title} • ${detail.episodes.length} حلقة`);
+          } else {
+            state.servers = detail.servers || [];
+            state.screen = "servers";
+            state.index = 0;
+            render();
+            window.onAndroidStatus(
+              state.servers.length
+                ? `تم العثور على ${state.servers.length} سيرفر تشغيل`
+                : "لم يتم العثور على روابط تشغيل مباشرة"
+            );
+          }
+        } catch (err) {
+          window.onAndroidStatus(`خطأ: ${err?.message || "تعذر فتح العنصر"}`);
         } finally {
           state.loading = false;
         }
         return;
       }
 
-      if (state.screen === "items") {
+      if (state.screen === "episodes") {
+        state.indexStack.episodes = state.index;
         state.loading = true;
-        window.onAndroidStatus("جاري جلب السيرفرات...");
+        window.onAndroidStatus(`جاري جلب سيرفرات ${chosen.title}...`);
         try {
-          const streams = state.source.getStreams
-            ? await state.source.getStreams(chosen)
-            : (chosen.streams || []);
-          state.item = chosen;
-          state.streams = streams || [];
+          const servers = await state.source.getEpisodeServers(chosen);
+          state.episode = chosen;
+          state.servers = servers || [];
           state.screen = "servers";
           state.index = 0;
           render();
-          window.onAndroidStatus("اختر السيرفر واضغط OK");
+          window.onAndroidStatus(
+            state.servers.length
+              ? `تم العثور على ${state.servers.length} سيرفر`
+              : "لا توجد روابط متاحة لهذه الحلقة"
+          );
+        } catch (err) {
+          window.onAndroidStatus(`خطأ: ${err?.message || "تعذر جلب السيرفرات"}`);
         } finally {
           state.loading = false;
         }
@@ -524,42 +901,106 @@
       }
 
       if (state.screen === "servers") {
-        if (!chosen?.url) return;
-        if (window.AndroidBridge && typeof window.AndroidBridge.playStream === "function") {
-          window.AndroidBridge.playStream(chosen.url, `${state.item.title} - ${chosen.server}`);
+        const streams = chosen.streams && chosen.streams.length ? chosen.streams : [];
+        if (!streams.length) {
+          window.onAndroidStatus("هذا السيرفر لا يحتوي على رابط فيديو مباشر");
+          return;
+        }
+        const playTitle = state.episode
+          ? `${state.detail?.title || state.item?.title} - ${state.episode.title}`
+          : `${state.detail?.title || state.item?.title}`;
+        if (window.AndroidBridge && typeof window.AndroidBridge.playStreams === "function") {
+          window.AndroidBridge.playStreams(JSON.stringify(streams), 0, playTitle);
+        } else if (window.AndroidBridge && typeof window.AndroidBridge.playStream === "function") {
+          window.AndroidBridge.playStream(streams[0].url, playTitle);
         } else {
-          window.onAndroidStatus(`رابط التشغيل: ${chosen.url}`);
+          window.onAndroidStatus(`تشغيل: ${streams[0].url}`);
         }
       }
     }
 
     function goBack() {
+      if (state.searchOpen) {
+        closeSearchModal();
+        return true;
+      }
       if (state.screen === "servers") {
+        if (state.episodes && state.episodes.length > 0 && state.episode) {
+          state.screen = "episodes";
+          state.index = state.indexStack.episodes || 0;
+        } else {
+          state.screen = "items";
+          state.index = state.indexStack.items || 0;
+        }
+        render();
+        return true;
+      }
+      if (state.screen === "episodes") {
+        state.episodes = [];
         state.screen = "items";
-        state.index = 0;
+        state.index = state.indexStack.items || 0;
         render();
         return true;
       }
       if (state.screen === "items") {
         state.screen = "sections";
-        state.index = 0;
+        state.index = state.indexStack.sections || 0;
         render();
         return true;
       }
       if (state.screen === "sections") {
         state.screen = "sources";
-        state.index = 0;
+        state.index = state.indexStack.sources || 0;
         render();
         return true;
       }
       return false;
     }
 
+    function openSearchModal() {
+      state.searchOpen = true;
+      const overlay = document.getElementById("searchOverlay");
+      const input = document.getElementById("searchInput");
+      const title = document.getElementById("searchTitle");
+      title.textContent = state.source ? `البحث في ${state.source.shortName}` : "البحث";
+      overlay.classList.add("open");
+      input.value = state.searchQuery || "";
+      setTimeout(() => input.focus(), 50);
+    }
+
+    function closeSearchModal() {
+      state.searchOpen = false;
+      document.getElementById("searchOverlay").classList.remove("open");
+    }
+
+    document.getElementById("searchCancelBtn").onclick = closeSearchModal;
+    document.getElementById("backBtn").onclick = goBack;
+    document.getElementById("searchForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const q = document.getElementById("searchInput").value.trim();
+      if (!q) return;
+      closeSearchModal();
+      if (!state.source) {
+        state.source = Object.values(window.StreamixySources || {})[0];
+      }
+      if (!state.source) return;
+      state.searchQuery = q;
+      await loadItemsPage(1);
+    };
+
     window.onTvKey = function (key) {
+      if (state.searchOpen) {
+        if (key === "BACK") {
+          closeSearchModal();
+          return true;
+        }
+        return false;
+      }
       if (key === "UP") { state.index--; render(); return true; }
       if (key === "DOWN") { state.index++; render(); return true; }
       if (key === "OK") { selectCurrent(); return true; }
       if (key === "BACK") { return goBack(); }
+      if (key === "SEARCH" && state.source) { openSearchModal(); return true; }
       return false;
     };
 
@@ -570,22 +1011,62 @@
 
     function updateClock() {
       const now = new Date();
-      const hh = String(now.getHours()).padStart(2, "0");
+      let hh = now.getHours();
       const mm = String(now.getMinutes()).padStart(2, "0");
+      const ampm = hh >= 12 ? "PM" : "AM";
+      hh = hh % 12 || 12;
       const el = document.getElementById("clockLabel");
-      if (el) el.textContent = `${hh}:${mm}`;
+      if (el) el.textContent = `${hh}:${mm} ${ampm}`;
     }
 
     window.addEventListener("keydown", (e) => {
+      if (state.searchOpen) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeSearchModal();
+        }
+        return;
+      }
       if (e.key === "ArrowUp") { e.preventDefault(); window.onTvKey("UP"); }
       else if (e.key === "ArrowDown") { e.preventDefault(); window.onTvKey("DOWN"); }
       else if (e.key === "Enter") { e.preventDefault(); window.onTvKey("OK"); }
       else if (e.key === "Backspace" || e.key === "Escape") { e.preventDefault(); window.onTvKey("BACK"); }
     });
 
+    function loadDynamicSources() {
+      let scripts = ["sources/akwam.js", "sources/faselhd.js", "sources/arabseed.js"];
+      if (window.AndroidBridge && typeof window.AndroidBridge.getAvailableSourceScripts === "function") {
+        try {
+          const parsed = JSON.parse(window.AndroidBridge.getAvailableSourceScripts());
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            scripts = parsed;
+          }
+        } catch (_) {
+          // Use defaults
+        }
+      }
+
+      let loaded = 0;
+      const done = () => {
+        loaded++;
+        if (loaded >= scripts.length) {
+          render();
+          window.onAndroidStatus(`Streamixy جاهز (${getVersionLabel()})`);
+        }
+      };
+
+      scripts.forEach((src) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.onload = done;
+        s.onerror = done;
+        document.body.appendChild(s);
+      });
+    }
+
     updateClock();
     setInterval(updateClock, 30000);
-    render();
+    loadDynamicSources();
   </script>
 </body>
 </html>
