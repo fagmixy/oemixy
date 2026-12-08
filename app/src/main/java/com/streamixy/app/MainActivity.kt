@@ -13,7 +13,6 @@ import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -63,7 +62,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadEntryPage() {
-        val localHtml = File(filesDir, "streamixy/index.html")
+        val localHtml = updateManager.getLocalEntryFile()
         if (localHtml.exists()) {
             webView.loadUrl("file://${localHtml.absolutePath}")
         } else {
