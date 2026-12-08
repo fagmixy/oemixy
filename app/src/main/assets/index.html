@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-theme="black">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -11,10 +11,28 @@
       padding: 0;
     }
 
+    :root {
+      --bg-body: #000000;
+      --bg-app: #000000;
+      --bg-card: rgba(18, 22, 30, 0.86);
+      --bg-panel: rgba(14, 18, 25, 0.82);
+      --border-subtle: rgba(255, 255, 255, 0.09);
+      --focus-bg: #eaf0f8;
+      --focus-fg: #05070b;
+    }
+
+    html[data-theme="transparent"] {
+      --bg-body: transparent;
+      --bg-app: rgba(6, 9, 14, 0.56);
+      --bg-card: rgba(18, 24, 34, 0.46);
+      --bg-panel: rgba(14, 19, 28, 0.44);
+      --border-subtle: rgba(255, 255, 255, 0.14);
+    }
+
     html, body {
       width: 100%;
       height: 100%;
-      background: #05070b;
+      background: var(--bg-body);
       color: #f3f6fa;
       font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
       overflow: hidden;
@@ -29,7 +47,13 @@
       flex-direction: column;
       padding: 16px 24px 12px;
       gap: 12px;
-      background: radial-gradient(circle at 20% 10%, rgba(28, 38, 56, 0.22), rgba(5, 7, 11, 0.98) 65%);
+      background: var(--bg-app);
+      transition: background 0.18s ease;
+    }
+
+    html[data-theme="transparent"] .app {
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
     }
 
     .topbar {
@@ -37,7 +61,7 @@
       justify-content: space-between;
       align-items: center;
       padding-bottom: 8px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid var(--border-subtle);
       gap: 12px;
     }
 
@@ -58,33 +82,35 @@
     }
 
     .back-btn {
-      background: rgba(20, 27, 38, 0.8);
+      background: var(--bg-card);
       color: #f3f6fa;
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 6px;
       padding: 5px 12px;
       font-size: 13px;
+      font-family: inherit;
       cursor: pointer;
     }
 
     .back-btn:active,
     .back-btn:hover {
-      background: #eaf0f8;
-      color: #06080c;
+      background: var(--focus-bg);
+      color: var(--focus-fg);
     }
 
     .clock-top {
-      font-size: 14px;
-      color: #c7d1df;
+      font-size: 15px;
+      font-weight: 600;
+      color: #d6dfec;
       font-variant-numeric: tabular-nums;
       direction: ltr;
     }
 
-    /* Physically: LEFT = Preview/Poster (31%), RIGHT = Vertical List (1fr), FAR RIGHT = Vertical Hint */
+    /* Physically: LEFT = Preview/Poster/Logo (32%), RIGHT = Vertical List (1fr), FAR RIGHT = Vertical Hint */
     .workspace {
       flex: 1;
       display: grid;
-      grid-template-columns: 31% 1fr 24px;
+      grid-template-columns: 32% 1fr 24px;
       direction: ltr;
       gap: 20px;
       min-height: 0;
@@ -101,35 +127,60 @@
     }
 
     .preview-panel::-webkit-scrollbar {
-      width: 0;
+      width: 3px;
     }
 
-    .source-badge-box {
+    .preview-panel::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 4px;
+    }
+
+    .source-logo-card {
       width: 100%;
-      height: 120px;
+      min-height: 124px;
       border-radius: 10px;
-      background: rgba(27, 36, 51, 0.65);
-      border: 1px solid rgba(255, 255, 255, 0.09);
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 16px 12px;
+      flex-shrink: 0;
+    }
+
+    .source-logo-svg {
+      width: 56px;
+      height: 56px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 20px;
+    }
+
+    .source-logo-svg svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .source-logo-label {
+      font-size: 18px;
       font-weight: 700;
-      color: #dce4f0;
+      color: #ffffff;
       text-align: center;
-      padding: 12px;
     }
 
     .poster-frame {
       width: 100%;
-      max-width: 240px;
+      max-width: 230px;
       aspect-ratio: 2 / 3;
-      max-height: 54vh;
+      max-height: 46vh;
       margin: 0;
       border-radius: 10px;
       overflow: hidden;
-      background: rgba(16, 22, 32, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -159,7 +210,7 @@
     .info-block {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
     }
 
     .info-title {
@@ -173,23 +224,39 @@
       font-size: 13px;
       color: #f5b942;
       font-weight: 600;
-      line-height: 1.4;
+      line-height: 1.45;
     }
 
-    .info-line {
-      font-size: 13px;
-      color: #a9b7ca;
-      line-height: 1.5;
+    .info-meta-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .info-meta-line {
+      font-size: 12.5px;
+      color: #d0daea;
+      line-height: 1.45;
     }
 
     .info-story {
       font-size: 13px;
       color: #c7d1df;
-      line-height: 1.55;
+      line-height: 1.6;
       display: -webkit-box;
-      -webkit-line-clamp: 6;
+      -webkit-line-clamp: 5;
       -webkit-box-orient: vertical;
       overflow: hidden;
+    }
+
+    .info-story.full-story {
+      display: block;
+      -webkit-line-clamp: unset;
+      overflow: visible;
     }
 
     .list-panel {
@@ -212,14 +279,17 @@
     }
 
     .row-item {
+      width: 100%;
+      text-align: right;
+      font-family: inherit;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
       padding: 11px 16px;
       border-radius: 8px;
-      background: rgba(20, 27, 38, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
       color: #f3f6fa;
       font-size: 15px;
       line-height: 1.3;
@@ -229,8 +299,8 @@
     }
 
     .row-item.focused {
-      background: #eaf0f8;
-      color: #06080c;
+      background: var(--focus-bg);
+      color: var(--focus-fg);
       border-color: #ffffff;
       font-weight: 700;
     }
@@ -240,6 +310,23 @@
       overflow: hidden;
       text-overflow: ellipsis;
       flex: 1;
+    }
+
+    .row-logo {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .row-logo svg {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
 
     .row-meta {
@@ -270,8 +357,8 @@
       justify-content: space-between;
       align-items: center;
       font-size: 12px;
-      color: #7c8a9e;
-      border-top: 1px solid rgba(255, 255, 255, 0.07);
+      color: #8896ab;
+      border-top: 1px solid var(--border-subtle);
       padding-top: 6px;
       gap: 12px;
     }
@@ -287,37 +374,43 @@
       flex-shrink: 0;
     }
 
-    /* Search Modal */
-    .search-overlay {
+    /* Modals (Search + Exit Confirmation) */
+    .modal-overlay {
       position: fixed;
       inset: 0;
       background: rgba(0, 0, 0, 0.82);
       display: none;
       align-items: center;
       justify-content: center;
-      z-index: 50;
+      z-index: 60;
       padding: 20px;
     }
 
-    .search-overlay.open {
+    .modal-overlay.open {
       display: flex;
     }
 
-    .search-box {
+    .modal-box {
       width: 100%;
-      max-width: 480px;
+      max-width: 460px;
       background: #0d121a;
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       border-radius: 10px;
-      padding: 20px;
+      padding: 22px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 16px;
     }
 
-    .search-box h3 {
-      font-size: 17px;
+    .modal-box h3 {
+      font-size: 18px;
       color: #ffffff;
+    }
+
+    .modal-desc {
+      font-size: 14px;
+      color: #b8c5d8;
+      line-height: 1.5;
     }
 
     .search-input {
@@ -328,6 +421,7 @@
       background: #05070b;
       color: #ffffff;
       font-size: 15px;
+      font-family: inherit;
       outline: none;
     }
 
@@ -335,25 +429,27 @@
       border-color: #ffffff;
     }
 
-    .search-buttons {
+    .modal-buttons {
       display: flex;
       gap: 10px;
       justify-content: flex-end;
     }
 
-    .search-btn {
+    .modal-btn {
       padding: 9px 18px;
       border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       background: #171f2d;
       color: #ffffff;
       font-size: 14px;
+      font-family: inherit;
       cursor: pointer;
     }
 
-    .search-btn.primary {
-      background: #eaf0f8;
-      color: #06080c;
+    .modal-btn.focused,
+    .modal-btn.primary {
+      background: var(--focus-bg);
+      color: var(--focus-fg);
       font-weight: 700;
       border-color: #ffffff;
     }
@@ -383,26 +479,40 @@
       .preview-panel {
         flex-direction: row;
         align-items: flex-start;
-        max-height: 170px;
+        max-height: 185px;
         gap: 12px;
       }
 
-      .source-badge-box {
-        width: 96px;
-        height: 96px;
-        font-size: 13px;
-        flex-shrink: 0;
+      .source-logo-card {
+        width: 100px;
+        min-height: 92px;
+        padding: 10px 8px;
+        gap: 6px;
+      }
+
+      .source-logo-svg {
+        width: 40px;
+        height: 40px;
+      }
+
+      .source-logo-label {
+        font-size: 12.5px;
       }
 
       .poster-frame {
-        width: 100px;
-        height: 148px;
+        width: 98px;
+        height: 144px;
         max-height: none;
         margin: 0;
       }
 
       .info-story {
         -webkit-line-clamp: 3;
+      }
+
+      .info-story.full-story {
+        display: block;
+        -webkit-line-clamp: unset;
       }
 
       .row-item {
@@ -422,7 +532,7 @@
       <div class="brand" id="headerTitle">Streamixy • قائمة المصادر</div>
       <div class="top-actions">
         <button type="button" class="back-btn" id="backBtn" style="display:none;">رجوع</button>
-        <div class="clock-top" id="clockLabel"></div>
+        <div class="clock-top" id="clockLabel">00:00</div>
       </div>
     </header>
 
@@ -438,8 +548,9 @@
     </footer>
   </div>
 
-  <div class="search-overlay" id="searchOverlay">
-    <form class="search-box" id="searchForm">
+  <!-- Search Modal -->
+  <div class="modal-overlay" id="searchOverlay">
+    <form class="modal-box" id="searchForm">
       <h3 id="searchTitle">البحث داخل المصدر</h3>
       <input
         type="search"
@@ -448,11 +559,23 @@
         placeholder="اكتب اسم الفيلم أو المسلسل..."
         autocomplete="off"
       />
-      <div class="search-buttons">
-        <button type="button" class="search-btn" id="searchCancelBtn">إلغاء</button>
-        <button type="submit" class="search-btn primary">بحث</button>
+      <div class="modal-buttons">
+        <button type="button" class="modal-btn" id="searchCancelBtn">إلغاء</button>
+        <button type="submit" class="modal-btn primary">بحث</button>
       </div>
     </form>
+  </div>
+
+  <!-- Exit Confirmation Modal -->
+  <div class="modal-overlay" id="exitOverlay" role="dialog" aria-modal="true" aria-labelledby="exitTitle">
+    <div class="modal-box">
+      <h3 id="exitTitle">هل تريد الخروج من التطبيق؟</h3>
+      <p class="modal-desc">سيتم إغلاق Streamixy بالكامل.</p>
+      <div class="modal-buttons">
+        <button type="button" class="modal-btn" id="exitCancelBtn">لا</button>
+        <button type="button" class="modal-btn" id="exitConfirmBtn">نعم، خروج</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -510,6 +633,8 @@
 
     window.StreamixySources = window.StreamixySources || {};
 
+    const THEME_STORAGE_KEY = "streamixy_theme";
+
     const state = {
       screen: "sources", // "sources" | "sections" | "items" | "episodes" | "servers"
       source: null,
@@ -527,14 +652,72 @@
       index: 0,
       indexStack: {},
       loading: false,
-      searchOpen: false
+      searchOpen: false,
+      exitOpen: false,
+      exitFocusIndex: 0, // 0 = لا, 1 = نعم
+      theme: localStorage.getItem(THEME_STORAGE_KEY) === "transparent" ? "transparent" : "black"
     };
+
+    function applyTheme(mode) {
+      const next = mode === "transparent" ? "transparent" : "black";
+      state.theme = next;
+      document.documentElement.setAttribute("data-theme", next);
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch (_) {}
+      if (window.AndroidBridge && typeof window.AndroidBridge.setThemeMode === "function") {
+        window.AndroidBridge.setThemeMode(next);
+      }
+    }
+
+    function getSiteLogoSvg(id, name) {
+      if (id === "akwam") {
+        return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" rx="14" fill="#101E2E"/>
+          <path d="M18 46L29 18H35L46 46H39.5L37.3 40H26.7L24.5 46H18ZM28.5 34.5H35.5L32 24.8L28.5 34.5Z" fill="#29B6F6"/>
+          <circle cx="48" cy="17" r="4" fill="#F59E0B"/>
+        </svg>`;
+      }
+      if (id === "faselhd") {
+        return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" rx="14" fill="#2A0F14"/>
+          <path d="M21 17H45V23.5H28V29.5H41.5V35.8H28V47H21V17Z" fill="#FF434C"/>
+          <path d="M41 40L49 44.5L41 49V40Z" fill="#FFFFFF"/>
+        </svg>`;
+      }
+      if (id === "arabseed") {
+        return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" rx="14" fill="#211012"/>
+          <circle cx="32" cy="32" r="18" stroke="#E50914" stroke-width="4.5"/>
+          <path d="M27 23L42 32L27 41V23Z" fill="#F5C518"/>
+        </svg>`;
+      }
+      if (id === "__theme__") {
+        return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" rx="14" fill="#171E29"/>
+          <circle cx="32" cy="32" r="14" stroke="#E2E8F0" stroke-width="3.5"/>
+          <path d="M32 18A14 14 0 0 1 32 46V18Z" fill="#E2E8F0"/>
+        </svg>`;
+      }
+      if (id === "__update__") {
+        return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" rx="14" fill="#12211B"/>
+          <path d="M32 17V38M32 38L23 29M32 38L41 29" stroke="#34D399" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M19 45H45" stroke="#34D399" stroke-width="4" stroke-linecap="round"/>
+        </svg>`;
+      }
+      const ch = escapeHtml((name || "S").trim().charAt(0).toUpperCase());
+      return `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect width="64" height="64" rx="14" fill="#1A2230"/>
+        <text x="32" y="41" text-anchor="middle" fill="#E2E8F0" font-size="26" font-weight="700" font-family="sans-serif">${ch}</text>
+      </svg>`;
+    }
 
     function getVersionLabel() {
       if (window.AndroidBridge && typeof window.AndroidBridge.getInstalledVersion === "function") {
         return `v${window.AndroidBridge.getInstalledVersion()}`;
       }
-      return "v3";
+      return "v4";
     }
 
     function getSourceList() {
@@ -542,13 +725,15 @@
         (a, b) => (a.order || 99) - (b.order || 99)
       );
       list.push({
+        id: "__theme__",
+        name: state.theme === "transparent" ? "المظهر: واجهة شفافة" : "المظهر: واجهة سوداء",
+        shortName: state.theme === "transparent" ? "واجهة شفافة" : "واجهة سوداء",
+        isThemeAction: true
+      });
+      list.push({
         id: "__update__",
-        name: "التحديثات • fagmixy/streamixy",
-        shortName: "تحديث Streamixy",
-        status: "جاهز للتحقق",
-        content: "تحديث الواجهة وملفات المصادر",
-        speed: "مباشر من GitHub",
-        desc: "جلب أحدث التحديثات والمصادر الجديدة مباشرة من مستودع fagmixy/streamixy بدون الحاجة لإعادة تثبيت التطبيق.",
+        name: "التحديثات",
+        shortName: "التحديثات",
         isUpdateAction: true
       });
       return list;
@@ -585,6 +770,32 @@
         .replace(/"/g, "&quot;");
     }
 
+    function renderFullDetailPreview(previewPanel, detailObj, fallbackTitle, fallbackPoster) {
+      const posterUrl = fallbackPoster || detailObj?.poster || "";
+      const posterHtml = posterUrl
+        ? `<img src="${escapeHtml(posterUrl)}" alt="${escapeHtml(fallbackTitle)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
+        : `<div class="poster-placeholder">لا يوجد أفيش</div>`;
+
+      const lines = Array.isArray(detailObj?.metaLines) && detailObj.metaLines.length
+        ? detailObj.metaLines
+        : (detailObj?.meta ? detailObj.meta.split("•").map((s) => s.trim()).filter(Boolean) : []);
+
+      const metaListHtml = lines.length
+        ? `<div class="info-meta-list">${lines.map((line) => `<div class="info-meta-line">${escapeHtml(line)}</div>`).join("")}</div>`
+        : "";
+
+      const storyText = detailObj?.story || "";
+
+      previewPanel.innerHTML = `
+        <div class="poster-frame">${posterHtml}</div>
+        <div class="info-block">
+          <div class="info-title">${escapeHtml(fallbackTitle)}</div>
+          ${metaListHtml}
+          ${storyText ? `<div class="info-story full-story">${escapeHtml(storyText)}</div>` : ""}
+        </div>
+      `;
+    }
+
     function render() {
       const list = getCurrentList();
       const headerTitle = document.getElementById("headerTitle");
@@ -596,7 +807,7 @@
       backBtn.style.display = state.screen === "sources" ? "none" : "inline-block";
 
       if (!list.length) {
-        listPanel.innerHTML = `<div class="row-item focused"><span class="row-title">لا توجد عناصر متاحة حالياً</span></div>`;
+        listPanel.innerHTML = `<button type="button" class="row-item focused"><span class="row-title">لا توجد عناصر متاحة حالياً</span></button>`;
         return;
       }
 
@@ -611,19 +822,19 @@
         headerTitle.textContent = "Streamixy • قائمة المصادر";
         sideHint.textContent = "اضغط OK لفتح المصدر";
         previewPanel.innerHTML = `
-          <div class="source-badge-box">${escapeHtml(s.shortName)}</div>
-          <div class="info-block">
-            <div class="info-title">${escapeHtml(s.name)}</div>
-            <div class="info-line">الحالة: ${escapeHtml(s.status)}</div>
-            <div class="info-line">المحتوى: ${escapeHtml(s.content)}</div>
-            <div class="info-line">السرعة: ${escapeHtml(s.speed)}</div>
-            <div class="info-story">${escapeHtml(s.desc)}</div>
+          <div class="source-logo-card">
+            <div class="source-logo-svg">${getSiteLogoSvg(s.id, s.shortName || s.name)}</div>
+            <div class="source-logo-label">${escapeHtml(s.name)}</div>
           </div>
         `;
         list.forEach((src, idx) => {
-          const row = document.createElement("div");
+          const row = document.createElement("button");
+          row.type = "button";
           row.className = "row-item" + (idx === state.index ? " focused" : "");
-          row.innerHTML = `<span class="row-title">${escapeHtml(src.name)}</span>`;
+          row.innerHTML = `
+            <span class="row-title">${escapeHtml(src.name)}</span>
+            <span class="row-logo">${getSiteLogoSvg(src.id, src.shortName || src.name)}</span>
+          `;
           row.onclick = () => {
             state.index = idx;
             selectCurrent();
@@ -637,16 +848,17 @@
         headerTitle.textContent = `Streamixy • ${state.source.shortName}`;
         sideHint.textContent = "اضغط OK لفتح القسم";
         previewPanel.innerHTML = `
-          <div class="source-badge-box">${escapeHtml(state.source.shortName)}</div>
+          <div class="source-logo-card">
+            <div class="source-logo-svg">${getSiteLogoSvg(state.source.id, state.source.shortName)}</div>
+            <div class="source-logo-label">${escapeHtml(state.source.shortName)}</div>
+          </div>
           <div class="info-block">
             <div class="info-title">${escapeHtml(sec.title)}</div>
-            <div class="info-line">المصدر: ${escapeHtml(state.source.name)}</div>
-            <div class="info-line">عدد الأقسام: ${state.sections.length}</div>
-            <div class="info-story">${sec.isSearchAction ? "ابحث عن أي فيلم أو مسلسل داخل هذا المصدر مباشرة بدون إعلانات." : "الأقسام مستخرجة مباشرة من ملف المصدر الخاص بالموقع."}</div>
           </div>
         `;
         list.forEach((s, idx) => {
-          const row = document.createElement("div");
+          const row = document.createElement("button");
+          row.type = "button";
           row.className = "row-item" + (idx === state.index ? " focused" : "");
           row.innerHTML = `<span class="row-title">${escapeHtml(s.title)}</span>`;
           row.onclick = () => {
@@ -665,10 +877,9 @@
 
         if (m.isNextPage || m.isPrevPage) {
           previewPanel.innerHTML = `
-            <div class="source-badge-box">${escapeHtml(secLabel)}</div>
-            <div class="info-block">
-              <div class="info-title">${escapeHtml(m.title)}</div>
-              <div class="info-line">اضغط OK للانتقال إلى الصفحة المطلوبة</div>
+            <div class="source-logo-card">
+              <div class="source-logo-svg">${getSiteLogoSvg(state.source.id, state.source.shortName)}</div>
+              <div class="source-logo-label">${escapeHtml(m.title)}</div>
             </div>
           `;
         } else {
@@ -683,13 +894,14 @@
             <div class="info-block">
               <div class="info-title">${escapeHtml(m.title)}</div>
               ${metaParts.length ? `<div class="info-meta">${metaParts.join(" • ")}</div>` : ""}
-              <div class="info-story">${escapeHtml(m.story || "اضغط OK لعرض القصة الكاملة والحلقات أو سيرفرات التشغيل.")}</div>
+              <div class="info-story">${escapeHtml(m.story || "اضغط OK لعرض المعلومات الكاملة والحلقات أو سيرفرات التشغيل.")}</div>
             </div>
           `;
         }
 
         list.forEach((entry, idx) => {
-          const row = document.createElement("div");
+          const row = document.createElement("button");
+          row.type = "button";
           row.className = "row-item" + (idx === state.index ? " focused" : "");
           if (entry.isNextPage || entry.isPrevPage) {
             row.innerHTML = `<span class="row-title">${escapeHtml(entry.title)}</span>`;
@@ -714,20 +926,11 @@
         const ep = list[state.index];
         headerTitle.textContent = `Streamixy • ${d.title}`;
         sideHint.textContent = "اضغط OK لاختيار السيرفر";
-        const posterUrl = ep.poster || d.poster || "";
-        const posterHtml = posterUrl
-          ? `<img src="${escapeHtml(posterUrl)}" alt="${escapeHtml(d.title)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
-          : `<div class="poster-placeholder">لا يوجد أفيش</div>`;
-        previewPanel.innerHTML = `
-          <div class="poster-frame">${posterHtml}</div>
-          <div class="info-block">
-            <div class="info-title">${escapeHtml(d.title)}</div>
-            ${d.meta ? `<div class="info-meta">${escapeHtml(d.meta)}</div>` : ""}
-            <div class="info-story">${escapeHtml(d.story || "")}</div>
-          </div>
-        `;
+        renderFullDetailPreview(previewPanel, d, d.title, ep?.poster || d.poster || "");
+
         list.forEach((episode, idx) => {
-          const row = document.createElement("div");
+          const row = document.createElement("button");
+          row.type = "button";
           row.className = "row-item" + (idx === state.index ? " focused" : "");
           row.innerHTML = `
             <span class="row-title">${escapeHtml(episode.title)}</span>
@@ -744,22 +947,13 @@
       if (state.screen === "servers") {
         const d = state.detail || state.item;
         const activeTitle = state.episode ? `${d.title} - ${state.episode.title}` : d.title;
-        headerTitle.textContent = `Streamixy • السيرفرات • ${activeTitle}`;
-        sideHint.textContent = "اضغط OK للتشغيل في ExoPlayer";
-        const posterUrl = d.poster || state.item?.poster || "";
-        const posterHtml = posterUrl
-          ? `<img src="${escapeHtml(posterUrl)}" alt="${escapeHtml(activeTitle)}" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=poster-placeholder>يتعذر تحميل الأفيش</div>'" />`
-          : `<div class="poster-placeholder">لا يوجد أفيش</div>`;
-        previewPanel.innerHTML = `
-          <div class="poster-frame">${posterHtml}</div>
-          <div class="info-block">
-            <div class="info-title">${escapeHtml(activeTitle)}</div>
-            ${d.meta ? `<div class="info-meta">${escapeHtml(d.meta)}</div>` : ""}
-            <div class="info-story">${escapeHtml(d.story || "يمكنك تغيير الجودة من داخل مشغل ExoPlayer أثناء المشاهدة.")}</div>
-          </div>
-        `;
+        headerTitle.textContent = `Streamixy • ${activeTitle}`;
+        sideHint.textContent = "اضغط OK للتشغيل";
+        renderFullDetailPreview(previewPanel, d, activeTitle, d.poster || state.item?.poster || "");
+
         list.forEach((srv, idx) => {
-          const row = document.createElement("div");
+          const row = document.createElement("button");
+          row.type = "button";
           row.className = "row-item" + (idx === state.index ? " focused" : "");
           row.innerHTML = `
             <span class="row-title">${idx + 1}. ${escapeHtml(srv.name)}</span>
@@ -814,6 +1008,15 @@
       if (!chosen) return;
 
       if (state.screen === "sources") {
+        if (chosen.isThemeAction) {
+          const nextMode = state.theme === "black" ? "transparent" : "black";
+          applyTheme(nextMode);
+          render();
+          window.onAndroidStatus(
+            nextMode === "transparent" ? "تم تفعيل الواجهة الشفافة" : "تم تفعيل الواجهة السوداء"
+          );
+          return;
+        }
         if (chosen.isUpdateAction) {
           if (window.AndroidBridge && typeof window.AndroidBridge.checkUpdates === "function") {
             window.AndroidBridge.checkUpdates();
@@ -828,7 +1031,7 @@
         state.screen = "sections";
         state.index = 0;
         render();
-        window.onAndroidStatus(`${chosen.shortName} • ${state.sections.length} قسم`);
+        window.onAndroidStatus(`${chosen.shortName}`);
         return;
       }
 
@@ -931,7 +1134,41 @@
       }
     }
 
+    function openExitModal() {
+      state.exitOpen = true;
+      state.exitFocusIndex = 0;
+      document.getElementById("exitOverlay").classList.add("open");
+      updateExitModalFocus();
+    }
+
+    function closeExitModal() {
+      state.exitOpen = false;
+      document.getElementById("exitOverlay").classList.remove("open");
+    }
+
+    function updateExitModalFocus() {
+      const cancelBtn = document.getElementById("exitCancelBtn");
+      const confirmBtn = document.getElementById("exitConfirmBtn");
+      cancelBtn.classList.toggle("focused", state.exitFocusIndex === 0);
+      confirmBtn.classList.toggle("focused", state.exitFocusIndex === 1);
+      if (state.exitFocusIndex === 0) cancelBtn.focus();
+      else confirmBtn.focus();
+    }
+
+    function confirmExitApp() {
+      closeExitModal();
+      if (window.AndroidBridge && typeof window.AndroidBridge.exitApp === "function") {
+        window.AndroidBridge.exitApp();
+      } else {
+        window.onAndroidStatus("تم تأكيد الخروج من التطبيق");
+      }
+    }
+
     function goBack() {
+      if (state.exitOpen) {
+        closeExitModal();
+        return true;
+      }
       if (state.searchOpen) {
         closeSearchModal();
         return true;
@@ -966,7 +1203,9 @@
         render();
         return true;
       }
-      return false;
+      // Root screen ("sources"): prompt exit confirmation
+      openExitModal();
+      return true;
     }
 
     function openSearchModal() {
@@ -987,6 +1226,9 @@
 
     document.getElementById("searchCancelBtn").onclick = closeSearchModal;
     document.getElementById("backBtn").onclick = goBack;
+    document.getElementById("exitCancelBtn").onclick = closeExitModal;
+    document.getElementById("exitConfirmBtn").onclick = confirmExitApp;
+
     document.getElementById("searchForm").onsubmit = async (e) => {
       e.preventDefault();
       const q = document.getElementById("searchInput").value.trim();
@@ -1001,6 +1243,23 @@
     };
 
     window.onTvKey = function (key) {
+      if (state.exitOpen) {
+        if (key === "BACK") {
+          closeExitModal();
+          return true;
+        }
+        if (key === "LEFT" || key === "RIGHT" || key === "UP" || key === "DOWN") {
+          state.exitFocusIndex = state.exitFocusIndex === 0 ? 1 : 0;
+          updateExitModalFocus();
+          return true;
+        }
+        if (key === "OK") {
+          if (state.exitFocusIndex === 1) confirmExitApp();
+          else closeExitModal();
+          return true;
+        }
+        return true;
+      }
       if (state.searchOpen) {
         if (key === "BACK") {
           closeSearchModal();
@@ -1023,15 +1282,26 @@
 
     function updateClock() {
       const now = new Date();
-      let hh = now.getHours();
+      const hh = String(now.getHours()).padStart(2, "0");
       const mm = String(now.getMinutes()).padStart(2, "0");
-      const ampm = hh >= 12 ? "PM" : "AM";
-      hh = hh % 12 || 12;
       const el = document.getElementById("clockLabel");
-      if (el) el.textContent = `${hh}:${mm} ${ampm}`;
+      if (el) el.textContent = `${hh}:${mm}`;
     }
 
     window.addEventListener("keydown", (e) => {
+      if (state.exitOpen) {
+        if (e.key === "Escape" || e.key === "Backspace") {
+          e.preventDefault();
+          window.onTvKey("BACK");
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          window.onTvKey("LEFT");
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          window.onTvKey("OK");
+        }
+        return;
+      }
       if (state.searchOpen) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -1053,9 +1323,7 @@
           if (Array.isArray(parsed) && parsed.length > 0) {
             scripts = parsed;
           }
-        } catch (_) {
-          // Use defaults
-        }
+        } catch (_) {}
       }
 
       let loaded = 0;
@@ -1076,8 +1344,9 @@
       });
     }
 
+    applyTheme(state.theme);
     updateClock();
-    setInterval(updateClock, 30000);
+    setInterval(updateClock, 15000);
     loadDynamicSources();
   </script>
 </body>

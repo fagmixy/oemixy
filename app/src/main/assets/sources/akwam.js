@@ -43,7 +43,12 @@
         });
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status || 0}`);
         if (host) activeHost = host;
-        return { html: res.body, baseUrl: host || new URL(target).origin, url: res.url || target };
+        return {
+          html: res.body,
+          baseUrl: host || new URL(target).origin,
+          url: res.url || target,
+          userAgent: res.userAgent || ""
+        };
       } catch (e) {
         lastErr = e;
       }
@@ -76,7 +81,10 @@
         .map((b) => (b.textContent || "").replace(/\s+/g, " ").trim())
         .filter(Boolean);
 
-      const isSeries = href.includes("/series/") || href.includes("/shows/") || Boolean(box.querySelector(".labels .label.series"));
+      const isSeries =
+        href.includes("/series/") ||
+        href.includes("/shows/") ||
+        Boolean(box.querySelector(".labels .label.series"));
 
       items.push({
         id: fullUrl,
@@ -86,7 +94,7 @@
         poster: poster ? resolveUrl(poster, baseUrl) : "",
         rating: rating ? `${rating} ★` : "",
         quality,
-        genre: tags.join(" • ") || "أكوام",
+        genre: tags.join(" • "),
         url: fullUrl
       });
     });
@@ -101,22 +109,22 @@
     const candidates = [
       doc.querySelector(".widget-body h2 > div")?.textContent,
       doc.querySelector(".widget-body .text-white p")?.textContent,
+      doc.querySelector(".widget-body .text-white")?.textContent,
       doc.querySelector('meta[name="description"]')?.getAttribute("content")
     ];
     for (const c of candidates) {
       const clean = (c || "").replace(/\s+/g, " ").trim();
-      if (clean && clean.length > 10) return clean;
+      if (clean && clean.length > 10 && !clean.includes("القصة")) return clean;
     }
     return "";
   }
 
   async function extractStreamsFromWatchUrl(watchUrl, baseUrl) {
-    const { html, baseUrl: host } = await fetchHtml(watchUrl);
+    const { html, baseUrl: host, url: finalWatchUrl, userAgent } = await fetchHtml(watchUrl);
     const doc = parseDoc(html);
     const streams = [];
     const seen = new Set();
 
-    // Direct <video><source src="..." size="720"></video>
     doc.querySelectorAll("video source[src], source[src]").forEach((el) => {
       const src = (el.getAttribute("src") || "").trim();
       if (!src || seen.has(src)) return;
@@ -126,11 +134,11 @@
       streams.push({
         label,
         url: resolveUrl(src, host),
-        referer: `${host}/`
+        referer: finalWatchUrl || `${host}/`,
+        userAgent
       });
     });
 
-    // Fallback direct mp4/m3u8 links
     if (streams.length === 0) {
       doc.querySelectorAll('a[href*=".mp4"], a[href*=".m3u8"], a[href*=".mkv"]').forEach((el) => {
         const href = (el.getAttribute("href") || "").trim();
@@ -140,12 +148,12 @@
         streams.push({
           label: txt || "رابط مباشر",
           url: resolveUrl(href, host),
-          referer: `${host}/`
+          referer: finalWatchUrl || `${host}/`,
+          userAgent
         });
       });
     }
 
-    // Sort highest quality first (1080p > 720p > 480p > 360p)
     streams.sort((a, b) => (parseInt(b.label, 10) || 0) - (parseInt(a.label, 10) || 0));
     return streams;
   }
@@ -161,6 +169,31 @@
       watchLinks.push(href);
     });
 
+    // Some Akwam entries link through /link/ before /watch/
+    if (watchLinks.length === 0) {
+      const linkTargets = [];
+      doc.querySelectorAll('a[href*="/link/"]').forEach((a) => {
+        const href = resolveUrl(a.getAttribute("href"), baseUrl);
+        if (href && !seen.has(href)) {
+          seen.add(href);
+          linkTargets.push(href);
+        }
+      });
+      for (let i = 0; i < Math.min(linkTargets.length, 3); i++) {
+        try {
+          const res = await fetchHtml(linkTargets[i]);
+          const lDoc = parseDoc(res.html);
+          lDoc.querySelectorAll('a[href*="/watch/"]').forEach((a) => {
+            const wh = resolveUrl(a.getAttribute("href"), res.baseUrl);
+            if (wh && !seen.has(wh)) {
+              seen.add(wh);
+              watchLinks.push(wh);
+            }
+          });
+        } catch (_) {}
+      }
+    }
+
     const servers = [];
     const allQualities = [];
 
@@ -172,9 +205,7 @@
             allQualities.push(v);
           }
         });
-      } catch (_) {
-        // Ignore broken watch link
-      }
+      } catch (_) {}
     }
 
     if (allQualities.length > 0) {
@@ -185,7 +216,6 @@
         streams: allQualities
       });
 
-      // Also list each individual quality as quick entry if desired, keeping all qualities inside ExoPlayer
       allQualities.forEach((q) => {
         servers.push({
           name: `أكوام • جودة ${q.label}`,
@@ -198,15 +228,38 @@
     return servers;
   }
 
+  function extractFullMetaLines(doc) {
+    const metaLines = [];
+    const seen = new Set();
+
+    doc.querySelectorAll(".movie-cover .font-size-16, .movie-cover .font-size-14").forEach((el) => {
+      const line = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (line && !line.includes("http") && !seen.has(line)) {
+        seen.add(line);
+        metaLines.push(line);
+      }
+    });
+
+    const badges = Array.from(doc.querySelectorAll(".movie-cover .badge, .widget-body .badge"))
+      .map((b) => (b.textContent || "").replace(/\s+/g, " ").trim())
+      .filter((t) => t && !seen.has(t));
+    if (badges.length) {
+      metaLines.push(`التصنيف : ${badges.join(" • ")}`);
+    }
+
+    const trailer = doc.querySelector('a[href*="youtube.com"], a[href*="youtu.be"]')?.getAttribute("href");
+    if (trailer && !seen.has("trailer")) {
+      seen.add("trailer");
+    }
+
+    return metaLines;
+  }
+
   const akwamProvider = {
     id: "akwam",
     order: 1,
-    name: "(المصدر الرئيسي) أكوام • Akwam",
-    shortName: "أكوام • AKWAM",
-    status: "متصل • سريع",
-    content: "أفلام، مسلسلات، أنمي، مسرحيات، برامج",
-    speed: "عالية • بدون إعلانات",
-    desc: "المصدر الأول للمحتوى العربي والأجنبي المترجم والمدبلج بجودات متعددة مباشرة بدون إعلانات.",
+    name: "أكوام • Akwam",
+    shortName: "أكوام",
 
     getSections() {
       return [
@@ -220,6 +273,7 @@
         { id: "movies-netflix", title: "أفلام NETFLIX", path: "/movies?section=0&category=72&rating=0&year=0&language=0&formats=0&quality=0" },
         { id: "movies-2026", title: "أفلام 2026", path: "/movies?section=0&category=0&rating=0&year=2026&language=0&formats=0&quality=0" },
         { id: "movies-comedy", title: "أفلام كوميدي", path: "/movies?section=0&category=20&rating=0&year=0&language=0&formats=0&quality=0" },
+        { id: "movies-war", title: "أفلام حربية", path: "/movies?section=29&category=25&rating=0&year=0&language=0&formats=0&quality=0" },
         { id: "movies-scifi", title: "أفلام خيال علمي", path: "/movies?section=0&category=24&rating=0&year=0&language=0&formats=0&quality=0" },
         { id: "movies-crime", title: "أفلام جريمة", path: "/movies?section=0&category=21&rating=0&year=0&language=0&formats=0&quality=0" },
         { id: "series", title: "جميع المسلسلات", path: "/series" },
@@ -228,8 +282,11 @@
         { id: "series-en", title: "المسلسلات الأجنبية", path: "/series?section=30&category=0&rating=0&year=0&language=0&formats=0&quality=0" },
         { id: "series-tr", title: "المسلسلات التركية", path: "/series?section=32&category=0&rating=0&year=0&language=0&formats=0&quality=0" },
         { id: "series-netflix", title: "مسلسلات NETFLIX", path: "/series?section=0&category=72&rating=0&year=0&language=0&formats=0&quality=0" },
+        { id: "series-comedy", title: "مسلسلات كوميدية", path: "/series?section=32&category=20&rating=0&year=0&language=0&formats=0&quality=0" },
         { id: "series-anime", title: "مسلسلات الأنمي", path: "/series?section=0&category=30&rating=0&year=0&language=0&formats=0&quality=0" },
         { id: "series-dubbed", title: "مسلسلات مدبلجة", path: "/series?section=0&category=71&rating=0&year=0&language=0&formats=0&quality=0" },
+        { id: "series-family", title: "مسلسلات عائلية", path: "/series?section=0&category=33&rating=0&year=0&language=0&formats=0&quality=0" },
+        { id: "series-history", title: "مسلسلات تاريخية", path: "/series?section=0&category=26&rating=0&year=0&language=0&formats=0&quality=0" },
         { id: "shows-plays", title: "المسرحيات", path: "/shows?section=45&category=0&rating=0&year=0&formats=0&quality=0" },
         { id: "shows-wwe", title: "المصارعة الحرة", path: "/shows?section=43&category=0&rating=0&year=0&formats=0&quality=0" },
         { id: "shows-docs", title: "البرامج الوثائقية", path: "/shows?section=46&category=0&rating=0&year=0&formats=0&quality=0" },
@@ -261,12 +318,7 @@
       const story = extractStory(doc) || item.story || "";
       const coverImg = doc.querySelector(".movie-cover img");
       const poster = cleanPoster(coverImg?.getAttribute("data-src") || coverImg?.getAttribute("src")) || item.poster || "";
-
-      const metaLines = [];
-      doc.querySelectorAll(".movie-cover .font-size-16").forEach((el) => {
-        const line = (el.textContent || "").replace(/\s+/g, " ").trim();
-        if (line && !line.includes("http")) metaLines.push(line);
-      });
+      const metaLines = extractFullMetaLines(doc);
 
       const episodes = [];
       const seenEps = new Set();
@@ -285,13 +337,15 @@
       });
 
       if (episodes.length > 0) {
+        const ordered = episodes.reverse();
         return {
           type: "series",
           title,
           poster,
           story,
-          meta: metaLines.slice(0, 4).join(" • "),
-          episodes: episodes.reverse()
+          metaLines,
+          meta: metaLines.join(" • "),
+          episodes: ordered
         };
       }
 
@@ -301,7 +355,8 @@
         title,
         poster,
         story,
-        meta: metaLines.slice(0, 4).join(" • "),
+        metaLines,
+        meta: metaLines.join(" • "),
         servers
       };
     },
@@ -310,6 +365,12 @@
       const { html, baseUrl } = await fetchHtml(episode.url);
       const doc = parseDoc(html);
       return extractServersFromDetailDoc(doc, baseUrl);
+    },
+
+    __test: {
+      parseArchive,
+      extractStory,
+      extractFullMetaLines
     }
   };
 

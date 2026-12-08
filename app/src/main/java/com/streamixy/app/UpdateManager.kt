@@ -24,13 +24,32 @@ class UpdateManager(private val context: Context) {
             if (!exists()) mkdirs()
         }
 
+    init {
+        syncBundledVersion()
+    }
+
+    private fun syncBundledVersion() {
+        val bundled = BuildConfig.VERSION_CODE
+        val otaVersion = getOtaVersionOnly()
+        if (otaVersion in 1 until bundled && hasLocalOta()) {
+            // A newer APK was installed; discard older OTA files so bundled assets take priority
+            otaDir.deleteRecursively()
+            otaDir.mkdirs()
+            saveInstalledVersion(bundled)
+        }
+    }
+
+    private fun getOtaVersionOnly(): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(KEY_VERSION, 0)
+    }
+
     fun getLocalEntryFile(): File = File(otaDir, "index.html")
 
     fun hasLocalOta(): Boolean = getLocalEntryFile().exists()
 
     fun getInstalledVersion(): Int {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getInt(KEY_VERSION, 0)
+        return maxOf(BuildConfig.VERSION_CODE, getOtaVersionOnly())
     }
 
     private fun saveInstalledVersion(version: Int) {
@@ -62,14 +81,14 @@ class UpdateManager(private val context: Context) {
                     ?: return@withContext UpdateResult(
                         updated = false,
                         version = getInstalledVersion(),
-                        message = "تعذر الوصول إلى manifest.json في fagmixy/streamixy"
+                        message = "تعذر الاتصال بمركز التحديثات"
                     )
 
                 val manifestJson = JSONObject(manifestText)
-                val remoteVersion = manifestJson.optInt("version", 1)
+                val remoteVersion = manifestJson.optInt("version", BuildConfig.VERSION_CODE)
                 val currentVersion = getInstalledVersion()
 
-                if (!force && remoteVersion <= currentVersion && hasLocalOta()) {
+                if (!force && remoteVersion <= currentVersion) {
                     return@withContext UpdateResult(
                         updated = false,
                         version = currentVersion,
@@ -82,7 +101,7 @@ class UpdateManager(private val context: Context) {
                     return@withContext UpdateResult(
                         updated = false,
                         version = currentVersion,
-                        message = "قائمة الملفات فارغة في manifest.json"
+                        message = "لا توجد ملفات للتحديث"
                     )
                 }
 
@@ -101,10 +120,19 @@ class UpdateManager(private val context: Context) {
                             return@withContext UpdateResult(
                                 updated = false,
                                 version = currentVersion,
-                                message = "فشل تحميل الملف: $relPath"
+                                message = "تعذر تحميل الملف: $relPath"
                             )
                         }
                     downloaded.add(relPath to content)
+                }
+
+                if (downloaded.isEmpty()) {
+                    stagingDir.deleteRecursively()
+                    return@withContext UpdateResult(
+                        updated = false,
+                        version = currentVersion,
+                        message = "لم يتم تحميل أي ملفات جديدة"
+                    )
                 }
 
                 for ((relPath, content) in downloaded) {
@@ -113,7 +141,6 @@ class UpdateManager(private val context: Context) {
                     outFile.writeText(content, Charsets.UTF_8)
                 }
 
-                // Clear old OTA sources so deleted/renamed sources don't linger
                 val oldSources = File(otaDir, "sources")
                 if (oldSources.exists()) oldSources.deleteRecursively()
 
@@ -125,17 +152,18 @@ class UpdateManager(private val context: Context) {
                 }
                 stagingDir.deleteRecursively()
 
-                saveInstalledVersion(remoteVersion)
+                val appliedVersion = maxOf(remoteVersion, BuildConfig.VERSION_CODE)
+                saveInstalledVersion(appliedVersion)
                 UpdateResult(
                     updated = true,
-                    version = remoteVersion,
-                    message = "تم تحديث Streamixy إلى النسخة v$remoteVersion"
+                    version = appliedVersion,
+                    message = "تم تحديث التطبيق بنجاح (v$appliedVersion)"
                 )
             } catch (e: Exception) {
                 UpdateResult(
                     updated = false,
                     version = getInstalledVersion(),
-                    message = "خطأ أثناء التحديث: ${e.message ?: "غير معروف"}"
+                    message = "تعذر التحديث: ${e.message ?: "خطأ في الشبكة"}"
                 )
             }
         }
@@ -144,10 +172,12 @@ class UpdateManager(private val context: Context) {
         val url = URL(urlStr)
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 10000
-            readTimeout = 10000
+            connectTimeout = 12000
+            readTimeout = 12000
+            useCaches = false
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Streamixy-TV/3.0")
+            setRequestProperty("User-Agent", "Streamixy-TV/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("Cache-Control", "no-cache")
         }
         return try {
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {

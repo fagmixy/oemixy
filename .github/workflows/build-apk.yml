@@ -24,10 +24,19 @@ jobs:
         with:
           gradle-version: 8.7
 
+      - name: Build Release APK
+        run: gradle assembleRelease --no-daemon
+
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload Streamixy APK
+      - name: Upload Streamixy Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Streamixy-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload Streamixy Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: Streamixy-debug-apk
