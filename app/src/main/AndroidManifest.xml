@@ -15,18 +15,18 @@
         android:allowBackup="true"
         android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Streamixy"
+        android:label="OEMixy"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.NoActionBar"
+        android:theme="@style/Theme.OEMixy.Translucent"
         android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|uiMode"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize"
             android:exported="true"
-            android:screenOrientation="unspecified"
-            android:theme="@style/Theme.Streamixy.Translucent">
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.OEMixy.Translucent">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -38,8 +38,8 @@
             android:name=".PlayerActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize"
             android:exported="false"
-            android:screenOrientation="sensorLandscape"
-            android:theme="@style/Theme.Streamixy.Player" />
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.OEMixy.Player" />
 
     </application>
 </manifest>

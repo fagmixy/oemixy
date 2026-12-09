@@ -88,16 +88,26 @@ const server = http.createServer(async (req, res) => {
       const targetUrl = String(payload.url || '');
       await assertPublicHttpUrl(targetUrl);
 
+      const rawHeaders = payload.headers && typeof payload.headers === 'object' ? payload.headers : {};
+      const cleanHeaders = {};
+      let timeoutMs = 12000;
+      let postBody = payload.body;
+      for (const [k, v] of Object.entries(rawHeaders)) {
+        if (k.toLowerCase() === 'x-timeout-ms') timeoutMs = Math.min(Math.max(Number(v) || 12000, 2500), 25000);
+        else if (k.toLowerCase() === 'x-body' && !postBody) postBody = v;
+        else if (!k.toLowerCase().startsWith('x-use-') && !k.toLowerCase().startsWith('x-return-')) cleanHeaders[k] = v;
+      }
+
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       const upstream = await fetch(targetUrl, {
         method: payload.method === 'POST' ? 'POST' : 'GET',
         headers: {
           'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          ...(payload.headers && typeof payload.headers === 'object' ? payload.headers : {})
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          ...cleanHeaders
         },
-        body: payload.method === 'POST' && payload.body ? String(payload.body) : undefined,
+        body: payload.method === 'POST' && postBody ? String(postBody) : undefined,
         signal: controller.signal
       });
       clearTimeout(timer);

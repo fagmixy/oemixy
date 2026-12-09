@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,14 +20,16 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.OptIn
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -35,7 +38,6 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import okhttp3.Cookie
@@ -43,9 +45,9 @@ import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import org.json.JSONArray
+import org.json.JSONObject
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
@@ -56,81 +58,60 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_STREAM_URL = "extra_stream_url"
-        const val EXTRA_STREAMS_JSON = "extra_streams_json"
-        const val EXTRA_START_INDEX = "extra_start_index"
         const val EXTRA_STREAM_TITLE = "extra_stream_title"
-        const val EXTRA_DEFAULT_UA = "extra_default_ua"
+        const val EXTRA_STREAM_HEADERS = "extra_stream_headers"
+        const val EXTRA_SERVERS_JSON = "extra_servers_json"
 
-        private const val PREFS_RESUME = "streamixy_resume_positions"
-        private const val FALLBACK_UA =
-            "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        private const val DEFAULT_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        private const val PREFS_RESUME = "streamixy_playback_resume"
     }
 
-    data class StreamVariant(
+    data class StreamServer(
         val label: String,
         val url: String,
-        val referer: String,
-        val userAgent: String
-    )
-
-    data class QualityOption(
-        val label: String,
-        val isAuto: Boolean = false,
-        val variantIndex: Int? = null,
-        val trackGroupIndex: Int? = null,
-        val trackIndex: Int? = null,
-        val selected: Boolean = false
-    )
-
-    data class TrackOption(
-        val label: String,
-        val isOff: Boolean = false,
-        val trackType: Int,
-        val trackGroupIndex: Int? = null,
-        val trackIndex: Int? = null,
-        val selected: Boolean = false
+        val headers: Map<String, String>,
+        val quality: String
     )
 
     private var player: ExoPlayer? = null
-    private lateinit var trackSelector: DefaultTrackSelector
     private lateinit var playerView: PlayerView
-    private lateinit var topOverlayBar: LinearLayout
-    private lateinit var speedButton: Button
-    private lateinit var qualityButton: Button
-    private lateinit var audioSubButton: Button
-    private lateinit var resizeButton: Button
-    private lateinit var titleTextView: TextView
-    private lateinit var streamInfoTextView: TextView
     private lateinit var loadingSpinner: ProgressBar
-    private lateinit var seekBadge: TextView
-    private lateinit var qualityOverlay: FrameLayout
-    private lateinit var qualityHeading: TextView
-    private lateinit var qualityListLayout: LinearLayout
-    private lateinit var errorOverlay: FrameLayout
-    private lateinit var errorMessageView: TextView
-    private lateinit var retryButton: Button
-    private lateinit var nextServerButton: Button
 
-    private val streamVariants = mutableListOf<StreamVariant>()
-    private var currentVariantIndex = 0
-    private var selectedHlsHeight: Int? = null
+    private lateinit var topOverlay: LinearLayout
+    private lateinit var titleText: TextView
+    private lateinit var streamInfoText: TextView
+    private lateinit var btnQuality: Button
+    private lateinit var btnServers: Button
+    private lateinit var btnSpeed: Button
+    private lateinit var btnTracks: Button
+    private lateinit var btnAspect: Button
+
+    private lateinit var seekToast: TextView
+    private lateinit var errorOverlay: LinearLayout
+    private lateinit var errorText: TextView
+    private lateinit var btnRetry: Button
+    private lateinit var btnNextServer: Button
+    private lateinit var btnErrorBack: Button
+
+    private var streamTitle: String = ""
+    private var currentUrl: String = ""
+    private var currentHeaders: MutableMap<String, String> = mutableMapOf()
+    private val serversList = mutableListOf<StreamServer>()
+    private var currentServerIndex = 0
+
     private var currentResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
     private var currentSpeed = 1.0f
-    private var videoResolutionLabel = ""
-    private var savedPositionMs = 0L
-    private var resumeShownOnce = false
-    private var streamTitle = "Streamixy"
-    private var defaultUa = FALLBACK_UA
+    private var activeVideoResolution = ""
 
-    private val uiHandler = Handler(Looper.getMainLooper())
-    private val hideBadgeRunnable = Runnable {
-        if (::seekBadge.isInitialized) seekBadge.visibility = View.GONE
-    }
-    private val saveProgressRunnable = object : Runnable {
-        override fun run() {
-            persistCurrentPosition()
-            uiHandler.postDelayed(this, 5_000L)
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideTopOverlayRunnable = Runnable {
+        if (!hasFocusInside(topOverlay)) {
+            topOverlay.visibility = View.GONE
         }
+    }
+    private val hideToastRunnable = Runnable {
+        seekToast.visibility = View.GONE
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -138,18 +119,57 @@ class PlayerActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
 
-        defaultUa = intent.getStringExtra(EXTRA_DEFAULT_UA).orEmpty().ifBlank { FALLBACK_UA }
-        streamTitle = intent.getStringExtra(EXTRA_STREAM_TITLE).orEmpty().ifBlank { "Streamixy" }
+        currentUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty().trim()
+        streamTitle = intent.getStringExtra(EXTRA_STREAM_TITLE).orEmpty().trim()
+        currentHeaders = parseHeadersJson(intent.getStringExtra(EXTRA_STREAM_HEADERS).orEmpty())
+        parseServersList(intent.getStringExtra(EXTRA_SERVERS_JSON).orEmpty())
 
-        parseIntentStreams()
-        if (streamVariants.isEmpty()) {
+        if (currentUrl.isBlank()) {
             finish()
             return
         }
 
-        savedPositionMs = loadSavedPosition()
+        buildUi()
+        startStream(currentUrl, currentHeaders, allowResume = true)
+    }
 
-        val rootLayout = FrameLayout(this).apply {
+    private fun parseHeadersJson(raw: String): MutableMap<String, String> {
+        val map = mutableMapOf<String, String>()
+        if (raw.isBlank()) return map
+        runCatching {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k, "")
+                if (v.isNotBlank()) map[k] = v
+            }
+        }
+        return map
+    }
+
+    private fun parseServersList(raw: String) {
+        serversList.clear()
+        if (raw.isNotBlank()) {
+            runCatching {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val url = obj.optString("url", "").trim()
+                    if (url.isBlank()) continue
+                    val label = obj.optString("server", obj.optString("name", "سيرفر ${i + 1}")).trim()
+                    val quality = obj.optString("quality", "").trim()
+                    val headersObj = obj.optJSONObject("headers")
+                    val hdrs = if (headersObj != null) parseHeadersJson(headersObj.toString()) else emptyMap()
+                    serversList.add(StreamServer(label, url, hdrs, quality))
+                }
+            }
+        }
+        currentServerIndex = serversList.indexOfFirst { it.url == currentUrl }.takeIf { it >= 0 } ?: 0
+    }
+
+    private fun buildUi() {
+        val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -160,10 +180,14 @@ class PlayerActivity : AppCompatActivity() {
         playerView = PlayerView(this).apply {
             setBackgroundColor(Color.BLACK)
             useController = true
-            controllerShowTimeoutMs = 4500
             controllerAutoShow = true
+            controllerHideOnTouch = true
+            controllerShowTimeoutMs = 4500
             resizeMode = currentResizeMode
-            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+            setShowFastForwardButton(true)
+            setShowRewindButton(true)
+            setShowNextButton(false)
+            setShowPreviousButton(false)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -173,813 +197,663 @@ class PlayerActivity : AppCompatActivity() {
         loadingSpinner = ProgressBar(this).apply {
             isIndeterminate = true
             visibility = View.VISIBLE
-            layoutParams = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER)
         }
 
-        seekBadge = TextView(this).apply {
-            visibility = View.GONE
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(20), dp(10), dp(20), dp(10))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#D90A0F17"))
-                cornerRadius = dp(8).toFloat()
-                setStroke(dp(1), Color.parseColor("#55FFFFFF"))
-            }
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            )
-        }
-
-        topOverlayBar = buildTopOverlayBar(streamTitle)
-        qualityOverlay = buildMenuOverlay()
-        errorOverlay = buildErrorOverlay()
-
-        playerView.setControllerVisibilityListener(
-            PlayerView.ControllerVisibilityListener { visibility ->
-                topOverlayBar.visibility = visibility
-            }
-        )
-
-        rootLayout.addView(playerView)
-        rootLayout.addView(loadingSpinner)
-        rootLayout.addView(seekBadge)
-        rootLayout.addView(topOverlayBar)
-        rootLayout.addView(qualityOverlay)
-        rootLayout.addView(errorOverlay)
-        setContentView(rootLayout)
-    }
-
-    override fun onStart() {
-        super.onStart()
-        if (player == null && streamVariants.isNotEmpty()) {
-            initializePlayer(currentVariantIndex, seekPositionMs = savedPositionMs)
-        }
-        uiHandler.postDelayed(saveProgressRunnable, 5_000L)
-    }
-
-    private fun resumePrefsKey(): String = "pos_${streamTitle.trim()}"
-
-    private fun loadSavedPosition(): Long {
-        val prefs = getSharedPreferences(PREFS_RESUME, Context.MODE_PRIVATE)
-        val pos = prefs.getLong(resumePrefsKey(), 0L)
-        return if (pos > 15_000L) pos else 0L
-    }
-
-    private fun persistCurrentPosition() {
-        val exo = player ?: return
-        val pos = exo.currentPosition
-        val dur = exo.duration
-        val prefs = getSharedPreferences(PREFS_RESUME, Context.MODE_PRIVATE).edit()
-        if (dur > 0 && pos >= dur - 20_000L) {
-            prefs.remove(resumePrefsKey())
-        } else if (pos > 15_000L) {
-            prefs.putLong(resumePrefsKey(), pos)
-        }
-        prefs.apply()
-    }
-
-    private fun formatTime(ms: Long): String {
-        val totalSec = (ms / 1000L).coerceAtLeast(0L)
-        val h = totalSec / 3600
-        val m = (totalSec % 3600) / 60
-        val s = totalSec % 60
-        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
-        else String.format(Locale.US, "%02d:%02d", m, s)
-    }
-
-    private fun parseIntentStreams() {
-        val streamsJson = intent.getStringExtra(EXTRA_STREAMS_JSON)
-        val startIdx = intent.getIntExtra(EXTRA_START_INDEX, 0)
-        if (!streamsJson.isNullOrBlank()) {
-            try {
-                val arr = JSONArray(streamsJson)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val url = obj.optString("url", "").trim()
-                    if (url.isNotEmpty()) {
-                        streamVariants.add(
-                            StreamVariant(
-                                label = obj.optString("label", "سيرفر ${i + 1}").ifBlank { "تلقائي" },
-                                url = url,
-                                referer = obj.optString("referer", ""),
-                                userAgent = obj.optString("userAgent", defaultUa).ifBlank { defaultUa }
-                            )
-                        )
-                    }
-                }
-                if (startIdx in streamVariants.indices) {
-                    currentVariantIndex = startIdx
-                }
-                return
-            } catch (_: Exception) {
-                // Fallback below
-            }
-        }
-
-        val singleUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty().trim()
-        if (singleUrl.isNotEmpty()) {
-            streamVariants.add(
-                StreamVariant(
-                    label = "تلقائي",
-                    url = singleUrl,
-                    referer = "",
-                    userAgent = defaultUa
-                )
-            )
-        }
-    }
-
-    private fun buildTopOverlayBar(titleStr: String): LinearLayout {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            setBackgroundColor(Color.parseColor("#D405070B"))
+        // Top Control Bar (Arabic RTL, TV D-Pad Focusable)
+        topOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#CC080B10"))
+            setPadding(dp(24), dp(14), dp(24), dp(12))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP
             )
+            visibility = View.VISIBLE
         }
 
-        val backBtn = createActionButton("رجوع") {
-            persistCurrentPosition()
-            releasePlayer()
-            finish()
+        val infoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         }
 
-        val titleCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), 0, dp(14), 0)
+        titleText = TextView(this).apply {
+            text = streamTitle.ifBlank { "OEMixy Player" }
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        titleTextView = TextView(this).apply {
-            text = titleStr
+        streamInfoText = TextView(this).apply {
+            text = detectStreamBadge(currentUrl)
+            setTextColor(Color.parseColor("#F5B942"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), 0, 0, 0)
+        }
+
+        infoRow.addView(titleText)
+        infoRow.addView(streamInfoText)
+
+        val buttonsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(10), 0, 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        btnQuality = createControlButton("الجودة: تلقائي") { showQualityDialog() }
+        btnServers = createControlButton("السيرفرات (${serversList.size.coerceAtLeast(1)})") { showServersDialog() }
+        btnSpeed = createControlButton("السرعة: 1.0x") { showSpeedDialog() }
+        btnTracks = createControlButton("الصوت / الترجمة") { showTracksDialog() }
+        btnAspect = createControlButton("الأبعاد: ملائم") { cycleAspectRatio() }
+
+        buttonsRow.addView(btnQuality)
+        buttonsRow.addView(btnServers)
+        buttonsRow.addView(btnSpeed)
+        buttonsRow.addView(btnTracks)
+        buttonsRow.addView(btnAspect)
+
+        topOverlay.addView(infoRow)
+        topOverlay.addView(buttonsRow)
+
+        seekToast = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
-        }
-
-        streamInfoTextView = TextView(this).apply {
-            text = "Streamixy Pro Player"
-            setTextColor(Color.parseColor("#9DB0C8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            maxLines = 1
-        }
-
-        titleCol.addView(titleTextView)
-        titleCol.addView(streamInfoTextView)
-
-        audioSubButton = createActionButton("الصوت / الترجمة") {
-            openTracksMenu()
-        }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(18), dp(9), dp(18), dp(9))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#DD101620"))
+                cornerRadius = dp(8).toFloat()
+                setStroke(dp(1), Color.parseColor("#F5B942"))
+            }
             visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+            ).apply { bottomMargin = dp(96) }
         }
 
-        speedButton = createActionButton("السرعة: 1x") {
-            openSpeedMenu()
+        // Arabic Error Overlay
+        errorOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#E606080C"))
+            setPadding(dp(32), dp(32), dp(32), dp(32))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         }
 
-        resizeButton = createActionButton("الحجم: ملائم") {
-            toggleResizeMode()
+        errorText = TextView(this).apply {
+            text = "تعذر تشغيل هذا السيرفر"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(20))
         }
 
-        qualityButton = createActionButton("الجودة: تلقائي") {
-            openQualityMenu()
+        val errorActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
 
-        bar.addView(backBtn)
-        bar.addView(titleCol)
-        bar.addView(audioSubButton)
-        bar.addView(spacerView(8))
-        bar.addView(speedButton)
-        bar.addView(spacerView(8))
-        bar.addView(resizeButton)
-        bar.addView(spacerView(8))
-        bar.addView(qualityButton)
-        return bar
+        btnRetry = createControlButton("إعادة المحاولة") {
+            errorOverlay.visibility = View.GONE
+            startStream(currentUrl, currentHeaders, allowResume = true)
+        }
+        btnNextServer = createControlButton("السيرفر التالي") {
+            switchToNextServer()
+        }
+        btnErrorBack = createControlButton("رجوع") {
+            releasePlayer()
+            finish()
+        }
+
+        errorActions.addView(btnRetry)
+        if (serversList.size > 1) errorActions.addView(btnNextServer)
+        errorActions.addView(btnErrorBack)
+
+        errorOverlay.addView(errorText)
+        errorOverlay.addView(errorActions)
+
+        root.addView(playerView)
+        root.addView(loadingSpinner)
+        root.addView(topOverlay)
+        root.addView(seekToast)
+        root.addView(errorOverlay)
+        setContentView(root)
+
+        playerView.setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { visibility ->
+                if (visibility == View.VISIBLE) {
+                    topOverlay.visibility = View.VISIBLE
+                    scheduleHideTopOverlay()
+                } else if (!hasFocusInside(topOverlay)) {
+                    topOverlay.visibility = View.GONE
+                }
+            }
+        )
     }
 
-    private fun spacerView(dpWidth: Int): View = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(dpWidth), 1)
-    }
-
-    private fun createActionButton(label: String, onClick: () -> Unit): Button {
+    private fun createControlButton(label: String, onClick: () -> Unit): Button {
         return Button(this).apply {
             text = label
             isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(Color.WHITE)
-            isFocusable = true
-            isFocusableInTouchMode = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(dp(12), dp(6), dp(12), dp(6))
             minHeight = dp(36)
             minimumHeight = dp(36)
-            background = createFocusButtonDrawable()
+            isFocusable = true
+            isFocusableInTouchMode = true
+            val normalBg = GradientDrawable().apply {
+                setColor(Color.parseColor("#FF141B26"))
+                cornerRadius = dp(6).toFloat()
+                setStroke(dp(1), Color.parseColor("#354357"))
+            }
+            val focusedBg = GradientDrawable().apply {
+                setColor(Color.parseColor("#FFF3F6FA"))
+                cornerRadius = dp(6).toFloat()
+                setStroke(dp(2), Color.parseColor("#F5B942"))
+            }
+            background = normalBg
+            setOnFocusChangeListener { _, hasFocus ->
+                background = if (hasFocus) focusedBg else normalBg
+                setTextColor(if (hasFocus) Color.BLACK else Color.WHITE)
+                if (hasFocus) {
+                    topOverlay.visibility = View.VISIBLE
+                    handler.removeCallbacks(hideTopOverlayRunnable)
+                }
+            }
             setOnClickListener { onClick() }
-            setOnFocusChangeListener { v, hasFocus ->
-                (v as Button).setTextColor(if (hasFocus) Color.parseColor("#05070B") else Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(8)
             }
         }
     }
 
-    private fun createFocusButtonDrawable(): android.graphics.drawable.StateListDrawable {
-        val focused = GradientDrawable().apply {
-            setColor(Color.parseColor("#EAF0F8"))
-            cornerRadius = dp(6).toFloat()
-            setStroke(dp(1), Color.WHITE)
-        }
-        val normal = GradientDrawable().apply {
-            setColor(Color.parseColor("#CC141B26"))
-            cornerRadius = dp(6).toFloat()
-            setStroke(dp(1), Color.parseColor("#33FFFFFF"))
-        }
-        return android.graphics.drawable.StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), focused)
-            addState(intArrayOf(android.R.attr.state_pressed), focused)
-            addState(intArrayOf(), normal)
-        }
-    }
-
-    private fun buildMenuOverlay(): FrameLayout {
-        val overlay = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#CC000000"))
-            visibility = View.GONE
-            isClickable = true
-            isFocusable = true
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-            setOnClickListener { closeMenuOverlay() }
-        }
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F50C1119"))
-                cornerRadius = dp(10).toFloat()
-                setStroke(dp(1), Color.parseColor("#2A3547"))
+    private fun buildOkHttpClient(headers: Map<String, String>): OkHttpClient {
+        val trustAll = arrayOf<TrustManager>(
+            @SuppressLint("CustomX509TrustManager")
+            object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
             }
-            isClickable = true
-            layoutParams = FrameLayout.LayoutParams(dp(380), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
-        }
-
-        qualityHeading = TextView(this).apply {
-            text = "اختر جودة العرض"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(12))
-        }
-
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-
-        qualityListLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        scroll.addView(qualityListLayout)
-        card.addView(qualityHeading)
-        card.addView(scroll)
-        overlay.addView(card)
-        return overlay
-    }
-
-    private fun buildErrorOverlay(): FrameLayout {
-        val overlay = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#E605070B"))
-            visibility = View.GONE
-            isClickable = true
-            isFocusable = true
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        }
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(22), dp(24), dp(22))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#111722"))
-                cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), Color.parseColor("#334155"))
-            }
-            layoutParams = FrameLayout.LayoutParams(dp(420), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
-        }
-
-        val heading = TextView(this).apply {
-            text = "تعذر تشغيل الفيديو"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(8))
-        }
-
-        errorMessageView = TextView(this).apply {
-            text = "حدث خطأ أثناء الاتصال بسيرفر البث"
-            setTextColor(Color.parseColor("#B8C4D6"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(18))
-        }
-
-        retryButton = createActionButton("إعادة المحاولة") {
-            errorOverlay.visibility = View.GONE
-            initializePlayer(currentVariantIndex, seekPositionMs = savedPositionMs)
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-
-        nextServerButton = createActionButton("تجربة جودة / رابط آخر") {
-            errorOverlay.visibility = View.GONE
-            val nextIdx = (currentVariantIndex + 1) % streamVariants.size
-            initializePlayer(nextIdx, seekPositionMs = savedPositionMs)
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-
-        val backBtn = createActionButton("رجوع") {
-            persistCurrentPosition()
-            releasePlayer()
-            finish()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-
-        card.addView(heading)
-        card.addView(errorMessageView)
-        card.addView(retryButton)
-        card.addView(nextServerButton)
-        card.addView(backBtn)
-        overlay.addView(card)
-        return overlay
-    }
-
-    @SuppressLint("TrustAllX509TrustManager", "CustomX509TrustManager")
-    private fun buildStreamOkHttpClient(variant: StreamVariant): OkHttpClient {
-        val trustAll = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-        }
+        )
         val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf<TrustManager>(trustAll), SecureRandom())
+            init(null, trustAll, SecureRandom())
         }
 
-        val webViewCookieJar = object : CookieJar {
+        val cookieJar = object : CookieJar {
+            private val cm = CookieManager.getInstance()
             override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                val cm = CookieManager.getInstance()
                 val urlStr = url.toString()
-                cookies.forEach { cm.setCookie(urlStr, it.toString()) }
+                for (c in cookies) {
+                    cm.setCookie(urlStr, "${c.name}=${c.value}; path=${c.path}")
+                }
             }
 
             override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                val raw = CookieManager.getInstance().getCookie(url.toString()).orEmpty()
+                val raw = runCatching { cm.getCookie(url.toString()) }.getOrNull().orEmpty()
                 if (raw.isBlank()) return emptyList()
                 return raw.split(";").mapNotNull { part ->
-                    val kv = part.trim().split("=", limit = 2)
-                    if (kv.size == 2 && kv[0].isNotBlank()) {
-                        Cookie.Builder()
-                            .name(kv[0].trim())
-                            .value(kv[1].trim())
-                            .domain(url.host)
-                            .build()
-                    } else null
+                    val idx = part.indexOf('=')
+                    if (idx <= 0) return@mapNotNull null
+                    val name = part.substring(0, idx).trim()
+                    val value = part.substring(idx + 1).trim()
+                    if (name.isEmpty()) return@mapNotNull null
+                    Cookie.Builder()
+                        .name(name)
+                        .value(value)
+                        .domain(url.host)
+                        .path("/")
+                        .build()
                 }
             }
         }
 
+        val ua = headers["User-Agent"] ?: DEFAULT_UA
+        val ref = headers["Referer"] ?: headers["referer"]
+
         return OkHttpClient.Builder()
-            .sslSocketFactory(sslContext.socketFactory, trustAll)
+            .sslSocketFactory(sslContext.socketFactory, trustAll[0] as X509TrustManager)
             .hostnameVerifier { _, _ -> true }
+            .cookieJar(cookieJar)
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .cookieJar(webViewCookieJar)
+            .readTimeout(20, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val reqBuilder = chain.request().newBuilder()
-                    .header("User-Agent", variant.userAgent)
+                    .header("User-Agent", ua)
                     .header("Accept", "*/*")
-                if (variant.referer.isNotBlank()) {
-                    reqBuilder.header("Referer", variant.referer)
+                if (!ref.isNullOrBlank()) {
+                    reqBuilder.header("Referer", ref)
+                }
+                for ((k, v) in headers) {
+                    if (!k.equals("User-Agent", true) && !k.equals("Referer", true) && v.isNotBlank()) {
+                        reqBuilder.header(k, v)
+                    }
                 }
                 chain.proceed(reqBuilder.build())
             }
             .build()
     }
 
-    private fun updateStreamInfoHeader() {
-        val variant = streamVariants.getOrNull(currentVariantIndex) ?: return
-        val kind = if (variant.url.contains(".m3u8", ignoreCase = true)) "HLS" else "MP4"
-        val parts = listOfNotNull(
-            variant.label.takeIf { it.isNotBlank() },
-            videoResolutionLabel.takeIf { it.isNotBlank() },
-            kind
-        )
-        streamInfoTextView.text = parts.joinToString(" • ")
-    }
-
-    private fun initializePlayer(variantIdx: Int, seekPositionMs: Long) {
+    private fun startStream(url: String, headers: Map<String, String>, allowResume: Boolean) {
         releasePlayer()
+        currentUrl = url
+        currentHeaders = headers.toMutableMap()
+        activeVideoResolution = ""
         errorOverlay.visibility = View.GONE
         loadingSpinner.visibility = View.VISIBLE
-        videoResolutionLabel = ""
+        streamInfoText.text = detectStreamBadge(url)
+        btnQuality.text = "الجودة: تلقائي"
 
-        currentVariantIndex = variantIdx.coerceIn(0, streamVariants.lastIndex)
-        val variant = streamVariants[currentVariantIndex]
-        updateStreamInfoHeader()
-
-        trackSelector = DefaultTrackSelector(this).apply {
-            setParameters(
-                buildUponParameters()
-                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
-                    .setAllowAudioMixedMimeTypeAdaptiveness(true)
-            )
-        }
-
-        val httpFactory = OkHttpDataSource.Factory(buildStreamOkHttpClient(variant))
-        val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
+        val client = buildOkHttpClient(headers)
+        val dataSourceFactory = OkHttpDataSource.Factory(client)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .setBufferDurationsMs(15000, 50000, 1500, 3000)
             .build()
 
-        val exoPlayer = ExoPlayer.Builder(this)
-            .setTrackSelector(trackSelector)
+        val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .build()
-            .apply {
-                repeatMode = Player.REPEAT_MODE_OFF
-                playWhenReady = true
-                setPlaybackSpeed(currentSpeed)
-                setMediaItem(MediaItem.fromUri(variant.url))
-                prepare()
-                if (seekPositionMs > 0) {
-                    seekTo(seekPositionMs)
-                }
-                addListener(object : Player.Listener {
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        when (playbackState) {
-                            Player.STATE_BUFFERING -> loadingSpinner.visibility = View.VISIBLE
-                            Player.STATE_READY -> {
-                                loadingSpinner.visibility = View.GONE
-                                errorOverlay.visibility = View.GONE
-                                if (seekPositionMs > 15_000L && !resumeShownOnce) {
-                                    resumeShownOnce = true
-                                    showSeekBadge("تم الاستكمال من ${formatTime(seekPositionMs)}")
-                                }
-                            }
-                            Player.STATE_ENDED -> {
-                                loadingSpinner.visibility = View.GONE
-                                getSharedPreferences(PREFS_RESUME, Context.MODE_PRIVATE)
-                                    .edit().remove(resumePrefsKey()).apply()
-                            }
-                            else -> Unit
-                        }
-                    }
 
-                    override fun onVideoSizeChanged(videoSize: VideoSize) {
-                        if (videoSize.width > 0 && videoSize.height > 0) {
-                            videoResolutionLabel = "${videoSize.width}×${videoSize.height}"
-                            updateStreamInfoHeader()
-                        }
-                    }
-
-                    override fun onTracksChanged(tracks: Tracks) {
-                        updateQualityButtonLabel()
-                        updateAudioSubVisibility()
-                    }
-
-                    override fun onPlayerError(error: PlaybackException) {
-                        loadingSpinner.visibility = View.GONE
-                        val detail = error.cause?.localizedMessage ?: error.localizedMessage ?: "خطأ في التشغيل"
-                        errorMessageView.text = "${variant.label}\n$detail"
-                        nextServerButton.visibility =
-                            if (streamVariants.size > 1) View.VISIBLE else View.GONE
-                        errorOverlay.visibility = View.VISIBLE
-                        retryButton.requestFocus()
-                    }
-                })
-            }
-
-        player = exoPlayer
-        playerView.player = exoPlayer
-        updateQualityButtonLabel()
-        updateAudioSubVisibility()
-        playerView.requestFocus()
-    }
-
-    private fun updateAudioSubVisibility() {
-        val exo = player ?: return
-        var audioCount = 0
-        var textCount = 0
-        for (group in exo.currentTracks.groups) {
-            if (group.type == C.TRACK_TYPE_AUDIO && group.isSupported) audioCount += group.length
-            if (group.type == C.TRACK_TYPE_TEXT && group.isSupported) textCount += group.length
-        }
-        audioSubButton.visibility = if (audioCount > 1 || textCount > 0) View.VISIBLE else View.GONE
-    }
-
-    private fun collectQualityOptions(): List<QualityOption> {
-        val options = mutableListOf<QualityOption>()
-        val exo = player
-
-        val hlsTracks = mutableListOf<Triple<Int, Int, Int>>()
-        if (exo != null) {
-            val groups = exo.currentTracks.groups
-            for (gIdx in 0 until groups.size) {
-                val group = groups[gIdx]
-                if (group.type == C.TRACK_TYPE_VIDEO && group.isSupported) {
-                    for (tIdx in 0 until group.length) {
-                        if (group.isTrackSupported(tIdx)) {
-                            val format = group.getTrackFormat(tIdx)
-                            if (format.height > 0) {
-                                hlsTracks.add(Triple(format.height, gIdx, tIdx))
-                            }
-                        }
-                    }
+        exo.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                loadingSpinner.visibility = if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+                if (playbackState == Player.STATE_ENDED) {
+                    clearResumePosition()
                 }
             }
-        }
 
-        val distinctHls = hlsTracks
-            .distinctBy { it.first }
-            .sortedByDescending { it.first }
-
-        if (distinctHls.size > 1) {
-            options.add(
-                QualityOption(
-                    label = "تلقائي (Auto)",
-                    isAuto = true,
-                    selected = selectedHlsHeight == null
-                )
-            )
-            for ((height, gIdx, tIdx) in distinctHls) {
-                options.add(
-                    QualityOption(
-                        label = "${height}p",
-                        trackGroupIndex = gIdx,
-                        trackIndex = tIdx,
-                        selected = selectedHlsHeight == height
-                    )
-                )
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    activeVideoResolution = "${videoSize.width}×${videoSize.height}"
+                    updateStreamBadge()
+                }
             }
-            return options
+
+            override fun onTracksChanged(tracks: Tracks) {
+                updateStreamBadge()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                loadingSpinner.visibility = View.GONE
+                val msg = "تعذر تشغيل السيرفر الحالي\n${error.errorCodeName}"
+                errorText.text = msg
+                errorOverlay.visibility = View.VISIBLE
+                btnRetry.requestFocus()
+            }
+        })
+
+        val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(url))
+        val lower = url.lowercase()
+        if (lower.contains(".m3u8") || lower.contains("/master.txt") || lower.contains("/playlist")) {
+            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        } else if (lower.contains(".mpd")) {
+            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
         }
 
-        if (streamVariants.isNotEmpty()) {
-            streamVariants.forEachIndexed { idx, variant ->
-                options.add(
-                    QualityOption(
-                        label = variant.label,
-                        variantIndex = idx,
-                        selected = idx == currentVariantIndex
-                    )
-                )
+        if (allowResume) {
+            val savedPos = getSavedResumePosition()
+            if (savedPos > 10_000L) {
+                exo.seekTo(savedPos)
+                showSeekToast("استئناف من ${formatMs(savedPos)}")
             }
-        } else {
-            options.add(QualityOption(label = "تلقائي", isAuto = true, selected = true))
         }
-        return options
+
+        exo.repeatMode = Player.REPEAT_MODE_OFF
+        exo.playWhenReady = true
+        exo.setPlaybackSpeed(currentSpeed)
+        exo.setMediaItem(mediaItemBuilder.build())
+        exo.prepare()
+
+        player = exo
+        playerView.player = exo
+        playerView.resizeMode = currentResizeMode
+        scheduleHideTopOverlay()
     }
 
-    private fun updateQualityButtonLabel() {
-        val opts = collectQualityOptions()
-        val active = opts.firstOrNull { it.selected }
-        qualityButton.text = "الجودة: ${active?.label ?: "تلقائي"}"
-    }
-
-    private fun openQualityMenu() {
-        val options = collectQualityOptions()
-        qualityHeading.text = "اختر جودة العرض"
-        qualityListLayout.removeAllViews()
-
-        var firstBtn: Button? = null
-        var selectedBtn: Button? = null
-
-        for (opt in options) {
-            val labelText = if (opt.selected) "✓ ${opt.label}" else opt.label
-            val btn = createActionButton(labelText) {
-                applyQualityOption(opt)
-                closeMenuOverlay()
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
-            }
-            if (firstBtn == null) firstBtn = btn
-            if (opt.selected) selectedBtn = btn
-            qualityListLayout.addView(btn)
+    private fun detectStreamBadge(url: String): String {
+        val lower = url.lowercase()
+        val format = when {
+            lower.contains(".m3u8") -> "HLS"
+            lower.contains(".mpd") -> "DASH"
+            lower.contains(".mkv") -> "MKV"
+            lower.contains(".mp4") -> "MP4"
+            else -> "STREAM"
         }
-
-        qualityOverlay.visibility = View.VISIBLE
-        (selectedBtn ?: firstBtn)?.requestFocus()
+        return if (activeVideoResolution.isNotBlank()) "$activeVideoResolution • $format" else format
     }
 
-    private fun openSpeedMenu() {
-        val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-        qualityHeading.text = "سرعة التشغيل"
-        qualityListLayout.removeAllViews()
-
-        var firstBtn: Button? = null
-        var selectedBtn: Button? = null
-
-        for (sp in speeds) {
-            val label = if (sp == 1.0f) "1x (عادي)" else "${sp}x"
-            val isSel = kotlin.math.abs(currentSpeed - sp) < 0.01f
-            val btn = createActionButton(if (isSel) "✓ $label" else label) {
-                currentSpeed = sp
-                player?.setPlaybackSpeed(sp)
-                speedButton.text = if (sp == 1.0f) "السرعة: 1x" else "السرعة: ${sp}x"
-                closeMenuOverlay()
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
-            }
-            if (firstBtn == null) firstBtn = btn
-            if (isSel) selectedBtn = btn
-            qualityListLayout.addView(btn)
-        }
-
-        qualityOverlay.visibility = View.VISIBLE
-        (selectedBtn ?: firstBtn)?.requestFocus()
+    private fun updateStreamBadge() {
+        streamInfoText.text = detectStreamBadge(currentUrl)
     }
 
-    private fun openTracksMenu() {
+    private fun showQualityDialog() {
         val exo = player ?: return
-        qualityHeading.text = "الصوت والترجمة"
-        qualityListLayout.removeAllViews()
-
-        val options = mutableListOf<TrackOption>()
-        options.add(
-            TrackOption(
-                label = "إيقاف الترجمة",
-                isOff = true,
-                trackType = C.TRACK_TYPE_TEXT,
-                selected = exo.currentTracks.groups.none { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
-            )
+        val groups = exo.currentTracks.groups
+        data class QualityOption(
+            val label: String,
+            val height: Int,
+            val group: TrackGroup?,
+            val trackIndex: Int
         )
 
-        val groups = exo.currentTracks.groups
-        for (gIdx in 0 until groups.size) {
-            val group = groups[gIdx]
-            if ((group.type == C.TRACK_TYPE_TEXT || group.type == C.TRACK_TYPE_AUDIO) && group.isSupported) {
-                for (tIdx in 0 until group.length) {
-                    if (group.isTrackSupported(tIdx)) {
-                        val fmt = group.getTrackFormat(tIdx)
-                        val kind = if (group.type == C.TRACK_TYPE_TEXT) "ترجمة" else "صوت"
-                        val lang = fmt.label ?: fmt.language ?: "#${tIdx + 1}"
-                        options.add(
-                            TrackOption(
-                                label = "$kind: $lang",
-                                trackType = group.type,
-                                trackGroupIndex = gIdx,
-                                trackIndex = tIdx,
-                                selected = group.isTrackSelected(tIdx)
-                            )
-                        )
-                    }
+        val options = mutableListOf<QualityOption>()
+        options.add(QualityOption("تلقائي (أفضل جودة)", Int.MAX_VALUE, null, -1))
+
+        val seenHeights = mutableSetOf<String>()
+        for (g in groups) {
+            if (g.type != C.TRACK_TYPE_VIDEO) continue
+            for (i in 0 until g.length) {
+                if (!g.isTrackSupported(i)) continue
+                val fmt = g.getTrackFormat(i)
+                val h = fmt.height
+                val w = fmt.width
+                if (h <= 0) continue
+                val key = "${w}x$h"
+                if (seenHeights.add(key)) {
+                    val bitrateKbps = if (fmt.bitrate > 0) " (${fmt.bitrate / 1000} kbps)" else ""
+                    options.add(QualityOption("${h}p$bitrateKbps", h, g.mediaTrackGroup, i))
                 }
             }
         }
 
-        var firstBtn: Button? = null
-        for (opt in options) {
-            val btn = createActionButton(if (opt.selected) "✓ ${opt.label}" else opt.label) {
-                applyTrackOption(opt)
-                closeMenuOverlay()
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
+        val sorted = listOf(options.first()) + options.drop(1).sortedByDescending { it.height }
+        val labels = sorted.map { it.label }.toTypedArray()
+
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("اختر جودة الفيديو")
+            .setItems(labels) { _, which ->
+                val chosen = sorted[which]
+                val builder = exo.trackSelectionParameters.buildUpon()
+                if (chosen.group == null) {
+                    builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    btnQuality.text = "الجودة: تلقائي"
+                } else {
+                    builder.setOverrideForType(TrackSelectionOverride(chosen.group, chosen.trackIndex))
+                    btnQuality.text = "الجودة: ${chosen.height}p"
+                }
+                exo.trackSelectionParameters = builder.build()
+                showSeekToast("تم تغيير الجودة: ${chosen.label}")
             }
-            if (firstBtn == null) firstBtn = btn
-            qualityListLayout.addView(btn)
-        }
-
-        qualityOverlay.visibility = View.VISIBLE
-        firstBtn?.requestFocus()
+            .show()
     }
 
-    private fun applyTrackOption(option: TrackOption) {
+    private fun showServersDialog() {
+        if (serversList.isEmpty()) {
+            showSeekToast("لا توجد سيرفرات إضافية")
+            return
+        }
+        val labels = serversList.mapIndexed { idx, s ->
+            val q = if (s.quality.isNotBlank()) " [${s.quality}]" else ""
+            val activeMark = if (idx == currentServerIndex) " ✓" else ""
+            "${idx + 1}. ${s.label}$q$activeMark"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("تبديل السيرفر")
+            .setItems(labels) { _, which ->
+                val chosen = serversList[which]
+                currentServerIndex = which
+                val mergedHeaders = if (chosen.headers.isNotEmpty()) chosen.headers else currentHeaders
+                startStream(chosen.url, mergedHeaders, allowResume = false)
+                showSeekToast("السيرفر: ${chosen.label}")
+            }
+            .show()
+    }
+
+    private fun switchToNextServer() {
+        if (serversList.size <= 1) return
+        currentServerIndex = (currentServerIndex + 1) % serversList.size
+        val next = serversList[currentServerIndex]
+        val mergedHeaders = if (next.headers.isNotEmpty()) next.headers else currentHeaders
+        startStream(next.url, mergedHeaders, allowResume = false)
+        showSeekToast("جاري تجربة: ${next.label}")
+    }
+
+    private fun showSpeedDialog() {
+        val speeds = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val labels = arrayOf("0.5x", "0.75x", "1.0x (عادي)", "1.25x", "1.5x", "2.0x")
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("سرعة التشغيل")
+            .setItems(labels) { _, which ->
+                currentSpeed = speeds[which]
+                player?.setPlaybackSpeed(currentSpeed)
+                btnSpeed.text = "السرعة: ${currentSpeed}x"
+                showSeekToast("السرعة ${currentSpeed}x")
+            }
+            .show()
+    }
+
+    private fun showTracksDialog() {
         val exo = player ?: return
-        if (option.isOff) {
-            trackSelector.setParameters(
-                trackSelector.buildUponParameters()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            )
-            return
+        data class TrackItem(val title: String, val trackType: Int, val group: TrackGroup?, val index: Int)
+
+        val list = mutableListOf<TrackItem>()
+        list.add(TrackItem("إيقاف الترجمة", C.TRACK_TYPE_TEXT, null, -1))
+
+        for (g in exo.currentTracks.groups) {
+            if (g.type != C.TRACK_TYPE_AUDIO && g.type != C.TRACK_TYPE_TEXT) continue
+            for (i in 0 until g.length) {
+                if (!g.isTrackSupported(i)) continue
+                val fmt = g.getTrackFormat(i)
+                val prefix = if (g.type == C.TRACK_TYPE_AUDIO) "صوت" else "ترجمة"
+                val lang = fmt.language ?: fmt.label ?: "مسار ${i + 1}"
+                val active = if (g.isTrackSelected(i)) " ✓" else ""
+                list.add(TrackItem("$prefix: $lang$active", g.type, g.mediaTrackGroup, i))
+            }
         }
-        val gIdx = option.trackGroupIndex ?: return
-        val tIdx = option.trackIndex ?: return
-        val groups = exo.currentTracks.groups
-        if (gIdx in 0 until groups.size) {
-            val group = groups[gIdx]
-            trackSelector.setParameters(
-                trackSelector.buildUponParameters()
-                    .setTrackTypeDisabled(option.trackType, false)
-                    .clearOverridesOfType(option.trackType)
-                    .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(tIdx)))
-            )
-        }
+
+        val labels = list.map { it.title }.toTypedArray()
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("الصوت والترجمة")
+            .setItems(labels) { _, which ->
+                val item = list[which]
+                val builder = exo.trackSelectionParameters.buildUpon()
+                if (item.group == null) {
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                } else {
+                    builder.setTrackTypeDisabled(item.trackType, false)
+                    builder.setOverrideForType(TrackSelectionOverride(item.group, item.index))
+                }
+                exo.trackSelectionParameters = builder.build()
+                showSeekToast(item.title)
+            }
+            .show()
     }
 
-    private fun closeMenuOverlay() {
-        qualityOverlay.visibility = View.GONE
-        playerView.requestFocus()
-    }
-
-    private fun applyQualityOption(option: QualityOption) {
-        val exo = player ?: return
-
-        if (option.variantIndex != null && option.variantIndex != currentVariantIndex) {
-            val pos = exo.currentPosition
-            selectedHlsHeight = null
-            initializePlayer(option.variantIndex, seekPositionMs = pos)
-            return
-        }
-
-        if (option.isAuto) {
-            selectedHlsHeight = null
-            trackSelector.setParameters(
-                trackSelector.buildUponParameters().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-            )
-            updateQualityButtonLabel()
-            return
-        }
-
-        val gIdx = option.trackGroupIndex ?: return
-        val tIdx = option.trackIndex ?: return
-        val groups = exo.currentTracks.groups
-        if (gIdx in 0 until groups.size) {
-            val group = groups[gIdx]
-            val height = group.getTrackFormat(tIdx).height
-            selectedHlsHeight = height
-            val override = TrackSelectionOverride(group.mediaTrackGroup, listOf(tIdx))
-            trackSelector.setParameters(
-                trackSelector.buildUponParameters()
-                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                    .addOverride(override)
-            )
-            updateQualityButtonLabel()
-        }
-    }
-
-    private fun toggleResizeMode() {
+    private fun cycleAspectRatio() {
         currentResizeMode = when (currentResizeMode) {
-            AspectRatioFrameLayout.RESIZE_MODE_FIT -> {
-                resizeButton.text = "الحجم: ملء"
-                AspectRatioFrameLayout.RESIZE_MODE_FILL
-            }
-            AspectRatioFrameLayout.RESIZE_MODE_FILL -> {
-                resizeButton.text = "الحجم: تكبير"
-                AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            }
-            else -> {
-                resizeButton.text = "الحجم: ملائم"
-                AspectRatioFrameLayout.RESIZE_MODE_FIT
-            }
+            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
         playerView.resizeMode = currentResizeMode
+        val label = when (currentResizeMode) {
+            AspectRatioFrameLayout.RESIZE_MODE_FILL -> "ملء"
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "تكبير"
+            else -> "ملائم"
+        }
+        btnAspect.text = "الأبعاد: $label"
+        showSeekToast("الأبعاد: $label")
     }
 
-    private fun showSeekBadge(text: String) {
-        seekBadge.text = text
-        seekBadge.visibility = View.VISIBLE
-        uiHandler.removeCallbacks(hideBadgeRunnable)
-        uiHandler.postDelayed(hideBadgeRunnable, 1100)
+    private fun scheduleHideTopOverlay() {
+        handler.removeCallbacks(hideTopOverlayRunnable)
+        handler.postDelayed(hideTopOverlayRunnable, 4800L)
+    }
+
+    private fun showSeekToast(msg: String) {
+        seekToast.text = msg
+        seekToast.visibility = View.VISIBLE
+        handler.removeCallbacks(hideToastRunnable)
+        handler.postDelayed(hideToastRunnable, 1600L)
+    }
+
+    private fun hasFocusInside(vg: ViewGroup): Boolean {
+        for (i in 0 until vg.childCount) {
+            val child = vg.getChildAt(i)
+            if (child.hasFocus()) return true
+            if (child is ViewGroup && hasFocusInside(child)) return true
+        }
+        return false
+    }
+
+    private fun resumeKey(): String {
+        val basis = streamTitle.ifBlank { currentUrl.substringBefore("?") }
+        return "pos_${basis.hashCode()}"
+    }
+
+    private fun saveResumePosition() {
+        val exo = player ?: return
+        val dur = exo.duration
+        val pos = exo.currentPosition
+        if (dur > 0 && pos > 10_000L && pos < (dur * 0.95).toLong()) {
+            getSharedPreferences(PREFS_RESUME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(resumeKey(), pos)
+                .apply()
+        }
+    }
+
+    private fun getSavedResumePosition(): Long {
+        return getSharedPreferences(PREFS_RESUME, Context.MODE_PRIVATE)
+            .getLong(resumeKey(), 0L)
+    }
+
+    private fun clearResumePosition() {
+        getSharedPreferences(PREFS_RESUME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(resumeKey())
+            .apply()
+    }
+
+    private fun formatMs(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val h = totalSec / 3600L
+        val m = (totalSec % 3600L) / 60L
+        val s = totalSec % 60L
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (errorOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE)
+            ) {
+                releasePlayer()
+                finish()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val topFocused = hasFocusInside(topOverlay)
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (topOverlay.visibility != View.VISIBLE) {
+                        topOverlay.visibility = View.VISIBLE
+                        btnQuality.requestFocus()
+                        scheduleHideTopOverlay()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (topFocused) {
+                        topOverlay.visibility = View.GONE
+                        playerView.showController()
+                        playerView.requestFocus()
+                        return true
+                    } else if (!playerView.isControllerFullyVisible) {
+                        topOverlay.visibility = View.VISIBLE
+                        playerView.showController()
+                        scheduleHideTopOverlay()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (!topFocused && !playerView.isControllerFullyVisible) {
+                        val exo = player ?: return true
+                        val target = (exo.currentPosition - 10_000L).coerceAtLeast(0L)
+                        exo.seekTo(target)
+                        showSeekToast("-10 ث • ${formatMs(target)}")
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!topFocused && !playerView.isControllerFullyVisible) {
+                        val exo = player ?: return true
+                        val target = (exo.currentPosition + 10_000L).coerceAtMost(exo.duration.coerceAtLeast(0L))
+                        exo.seekTo(target)
+                        showSeekToast("+10 ث • ${formatMs(target)}")
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER -> {
+                    if (!topFocused && !playerView.isControllerFullyVisible) {
+                        val exo = player ?: return true
+                        if (exo.isPlaying) {
+                            exo.pause()
+                            showSeekToast("إيقاف مؤقت")
+                        } else {
+                            exo.play()
+                            showSeekToast("تشغيل")
+                        }
+                        topOverlay.visibility = View.VISIBLE
+                        playerView.showController()
+                        scheduleHideTopOverlay()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_MENU -> {
+                    topOverlay.visibility = View.VISIBLE
+                    btnServers.requestFocus()
+                    scheduleHideTopOverlay()
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_ESCAPE -> {
+                    if (topFocused || topOverlay.visibility == View.VISIBLE || playerView.isControllerFullyVisible) {
+                        topOverlay.visibility = View.GONE
+                        playerView.hideController()
+                        playerView.requestFocus()
+                        return true
+                    }
+                    saveResumePosition()
+                    releasePlayer()
+                    finish()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun hideSystemBars() {
@@ -994,70 +868,17 @@ class PlayerActivity : AppCompatActivity() {
             )
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (errorOverlay.visibility == View.VISIBLE) {
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                persistCurrentPosition()
-                releasePlayer()
-                finish()
-                return true
-            }
-            return super.onKeyDown(keyCode, event)
-        }
-
-        if (qualityOverlay.visibility == View.VISIBLE) {
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                closeMenuOverlay()
-                return true
-            }
-            return super.onKeyDown(keyCode, event)
-        }
-
-        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
-            openQualityMenu()
-            return true
-        }
-
-        if (!playerView.isControllerFullyVisible) {
-            val exo = player
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> if (exo != null) {
-                    exo.seekTo((exo.currentPosition - 10_000L).coerceAtLeast(0L))
-                    showSeekBadge("⏪ -10 ث")
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> if (exo != null) {
-                    val max = if (exo.duration > 0) exo.duration else Long.MAX_VALUE
-                    exo.seekTo((exo.currentPosition + 10_000L).coerceAtMost(max))
-                    showSeekBadge("⏩ +10 ث")
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    playerView.showController()
-                    qualityButton.requestFocus()
-                    return true
-                }
-            }
-        }
-
-        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-            if (playerView.isControllerFullyVisible) {
-                playerView.hideController()
-                return true
-            }
-            persistCurrentPosition()
-            releasePlayer()
-            finish()
-            return true
-        }
-        return super.onKeyDown(keyCode, event)
+    private fun dp(v: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            v.toFloat(),
+            resources.displayMetrics
+        ).toInt()
     }
 
     private fun releasePlayer() {
-        persistCurrentPosition()
-        player?.let {
-            savedPositionMs = it.currentPosition.coerceAtLeast(0L)
-        }
+        saveResumePosition()
+        handler.removeCallbacksAndMessages(null)
         if (::playerView.isInitialized) playerView.player = null
         player?.release()
         player = null
@@ -1065,22 +886,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        uiHandler.removeCallbacks(saveProgressRunnable)
         releasePlayer()
     }
 
     override fun onDestroy() {
-        uiHandler.removeCallbacks(saveProgressRunnable)
-        uiHandler.removeCallbacks(hideBadgeRunnable)
-        releasePlayer()
         super.onDestroy()
-    }
-
-    private fun dp(value: Int): Int {
-        return TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
+        releasePlayer()
     }
 }

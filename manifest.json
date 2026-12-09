@@ -1,13 +1,16 @@
 {
-  "app": "Streamixy",
-  "version": 6,
+  "app": "OEMixy",
+  "version": 9,
   "files": [
     "index.html",
+    "oemixy-mark.png",
     "sources/akwam.js",
     "sources/faselhd.js",
     "sources/arabseed.js",
     "sources/aflamfree.js",
     "sources/topcinema.js",
-    "sources/tuktukcinema.js"
+    "sources/tuktukcinema.js",
+    "sources/egydead.js",
+    "sources/cimanow.js"
   ]
 }

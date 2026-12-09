@@ -1,394 +1,231 @@
-// app/src/main/assets/sources/aflamfree.js — Streamixy Source for AflamFree (Ad-Free)
 (function () {
-  const HOSTS = [
-    "https://aflamfree.one"
+  const HOSTS = ["https://aflamfree.one"];
+
+  const LOGO_SVG = `<svg viewBox="0 0 64 64" width="38" height="38"><rect width="64" height="64" rx="14" fill="#133829" stroke="#36d399" stroke-width="2"/><rect x="18" y="18" width="28" height="28" fill="none" stroke="#36d399" stroke-width="3" rx="5"/><path d="M27 24v16l13-8-13-8z" fill="#36d399"/></svg>`;
+
+  const DEFAULT_SECTIONS = [
+    { id: "last", title: "أحدث الإضافات", path: "/last" },
+    { id: "foreign", title: "أفلام أجنبية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a" },
+    { id: "arabic", title: "أفلام عربية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%b9%d8%b1%d8%a8%d9%8a" },
+    { id: "indian", title: "أفلام هندية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d9%87%d9%86%d8%af%d9%8a" },
+    { id: "asian", title: "أفلام آسيوية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%b3%d9%8a%d9%88%d9%8a" },
+    { id: "anime", title: "أفلام أنمي وكرتون", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d9%86%d9%85%d9%8a" },
+    { id: "series", title: "مسلسلات", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa" },
+    { id: "series-en", title: "مسلسلات أجنبية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a" },
+    { id: "series-tr", title: "مسلسلات تركية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%aa%d8%b1%d9%83%d9%8a" }
   ];
 
+  const U = () => window.StreamixyUtils;
   let activeHost = HOSTS[0];
+  let cachedSections = null;
 
-  function resolveUrl(href, baseUrl) {
-    if (!href) return "";
-    const clean = String(href).trim();
-    if (clean.startsWith("//")) return "https:" + clean;
-    if (/^https?:\/\//i.test(clean)) return clean;
-    const root = String(baseUrl || activeHost).replace(/\/+$/, "");
-    return clean.startsWith("/") ? `${root}${clean}` : `${root}/${clean}`;
+  async function fetchAf(pathOrUrl, { referer = `${activeHost}/`, timeoutMs = 7500 } = {}) {
+    const target = U().absUrl(pathOrUrl, activeHost);
+    const res = await window.StreamixyHttp.request(target, {
+      timeoutMs,
+      headers: { Referer: referer }
+    });
+    if (!res || !res.ok || !res.body) throw new Error("تعذر الاتصال بـ AflamFree");
+    return { html: res.body, baseUrl: activeHost, url: res.url || target };
   }
 
-  function cleanPoster(src) {
-    if (!src) return "";
-    const s = String(src).trim();
-    if (!s || s.includes("load.jpg") || s.includes("blank.gif") || s.includes("placeholder")) return "";
-    return s;
-  }
-
-  function parseDoc(html) {
-    return new DOMParser().parseFromString(html || "", "text/html");
-  }
-
-  async function fetchHtml(urlOrPath, customReferer, useWebView = false) {
-    const isFull = /^https?:\/\//i.test(urlOrPath);
-    const hostsToTry = isFull ? [null] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
-    let lastErr = null;
-
-    for (const host of hostsToTry) {
-      const target = isFull ? urlOrPath : resolveUrl(urlOrPath, host);
-      const refOrigin = customReferer || (isFull ? new URL(target).origin + "/" : host + "/");
-      const headers = {
-        Referer: refOrigin,
-        "Accept-Language": "ar,en-US;q=0.9,en;q=0.8"
-      };
-      if (useWebView) headers["X-Use-WebView"] = "1";
-      try {
-        const res = await window.StreamixyHttp.get(target, headers);
-        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status || 0}`);
-        if (host) activeHost = host;
-        return {
-          html: res.body,
-          baseUrl: host || new URL(res.url || target).origin,
-          url: res.url || target,
-          userAgent: res.userAgent || ""
-        };
-      } catch (e) {
-        lastErr = e;
-      }
-    }
-    throw lastErr || new Error("تعذر الاتصال بمصدر أفلام فري");
-  }
-
-  function parseArchive(doc, baseUrl) {
+  function parseCards(doc, baseUrl) {
+    const cards = doc.querySelectorAll(".Small--Box, ul.liList li, .Block--Item");
     const items = [];
     const seen = new Set();
-    const cards = doc.querySelectorAll(".Small--Box, .Block--Item");
 
-    cards.forEach((card) => {
+    for (const card of cards) {
       const a = card.querySelector("a[href]");
-      if (!a) return;
-      const href = (a.getAttribute("href") || "").trim();
-      const imgEl = card.querySelector("img");
-      const rawTitle = (
-        card.querySelector("h3.title, h3, h2")?.textContent ||
-        a.getAttribute("title") ||
-        imgEl?.getAttribute("alt") ||
+      const href = U().absUrl(a?.getAttribute("href") || "", baseUrl);
+      if (!href || seen.has(href) || /\/category\/|\/tag\//i.test(href)) continue;
+      seen.add(href);
+
+      const img = card.querySelector("img");
+      const title = U().cleanText(
+        card.querySelector("h3.title, .title, h3, h2")?.textContent ||
+        a?.getAttribute("title") ||
+        img?.getAttribute("alt") ||
         ""
-      )
-        .replace(/\s+/g, " ")
-        .trim();
-
-      if (!href || !rawTitle) return;
-      const fullUrl = resolveUrl(href, baseUrl);
-      if (seen.has(fullUrl)) return;
-      seen.add(fullUrl);
-
-      const poster = cleanPoster(
-        imgEl?.getAttribute("data-src") || imgEl?.getAttribute("data-lazy-src") || imgEl?.getAttribute("src")
       );
-      let genre = "";
-      let quality = "";
-      let rating = "";
+      if (!title) continue;
 
-      card.querySelectorAll("ul.liList li, ul.Genres li").forEach((li) => {
-        const t = (li.textContent || "").replace(/\s+/g, " ").trim();
-        if (!t) return;
-        if (li.classList.contains("imdbRating") || /^\d+(\.\d+)?$/.test(t)) {
-          rating = t.replace(/[^\d.]/g, "");
-        } else if (/1080|720|480|4k|hd|bluray|web|cam|ts/i.test(t)) {
-          quality = t;
-        } else if (!genre) {
-          genre = t;
-        }
-      });
-
-      const title = rawTitle.replace(/\s+و\s*$/, "").trim();
-      const isSeries = /مسلسل|حلقة|الموسم/i.test(title) || href.includes("/series");
+      const poster = U().cleanPoster(
+        img?.getAttribute("data-src") || img?.getAttribute("data-lazy-src") || img?.getAttribute("src"),
+        baseUrl
+      );
+      const quality = U().cleanText(card.querySelector(".quality, .ribbon")?.textContent || "");
+      const isSeries = /مسلسل|حلقة|موسم/i.test(title) || /\/series\//i.test(href);
 
       items.push({
-        id: fullUrl,
-        source: "aflamfree",
+        id: href,
+        sourceId: "aflamfree",
         type: isSeries ? "series" : "movie",
         title,
-        poster: poster ? resolveUrl(poster, baseUrl) : "",
-        rating,
-        quality,
-        genre,
-        url: fullUrl
+        url: href,
+        poster,
+        rating: "",
+        quality: quality || "HD",
+        genre: isSeries ? "مسلسل" : "فيلم",
+        story: ""
       });
-    });
-
-    const hasNext = Boolean(
-      doc.querySelector(".pagination a.next, .pagination a.page-numbers[href*='paged='], .pagination a.page-numbers[href*='/page/']")
-    );
-    return { items, hasNext };
+    }
+    return items;
   }
 
-  function unpackDeanEdwards(html) {
+  function mergeSections(doc) {
     const out = [];
-    const regex = /eval\(function\(p,a,c,k,e,[dr]\)\{[\s\S]*?\}\('([\s\S]*?)',\s*(\d+),\s*(\d+),\s*'([\s\S]*?)'\.split\('\|'\)/g;
-    let match;
-    while ((match = regex.exec(html)) !== null) {
+    const seen = new Set();
+    const pushSec = (title, href) => {
+      const t = U().cleanText(title);
+      if (!t || t.length > 42 || !href || href.startsWith("#")) return;
+      let rel = href;
       try {
-        const p = match[1];
-        const a = parseInt(match[2], 10);
-        let c = parseInt(match[3], 10);
-        const k = match[4].split("|");
-        const e = (num) => (num < a ? "" : e(Math.floor(num / a))) + ((num %= a) > 35 ? String.fromCharCode(num + 29) : num.toString(36));
-        const dict = {};
-        while (c--) dict[e(c)] = k[c] || e(c);
-        out.push(p.replace(/\b\w+\b/g, (w) => dict[w] || w));
+        rel = new URL(href, activeHost).pathname + new URL(href, activeHost).search;
       } catch (_) {}
+      const key = rel.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ id: key, title: t, path: rel });
+    };
+
+    for (const def of DEFAULT_SECTIONS) pushSec(def.title, def.path);
+    for (const a of doc.querySelectorAll("nav a[href*='/category/'], .Menu a[href*='/category/'], .categories a[href]")) {
+      pushSec(a.textContent, a.getAttribute("href"));
     }
-    return out.join("\n");
+    return out;
   }
 
-  function extractMediaUrlsFromText(text, refererOrigin, userAgent) {
-    const streams = [];
-    const seen = new Set();
-    const matches = text.match(/https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4)[^\s"'<>\\]*/gi) || [];
-
-    for (const raw of matches) {
-      const clean = raw.replace(/\\u002F/g, "/").replace(/\\/g, "");
-      if (
-        seen.has(clean) ||
-        clean.includes(".mp4.jpg") ||
-        clean.includes("/trailer") ||
-        clean.includes("googleads")
-      ) {
-        continue;
-      }
-      seen.add(clean);
-      let label = clean.includes(".m3u8") ? "تلقائي (HLS)" : "MP4 مباشر";
-      if (/1080/i.test(clean)) label = "1080p";
-      else if (/720/i.test(clean)) label = "720p";
-      else if (/480/i.test(clean)) label = "480p";
-      else if (/master\.m3u8/i.test(clean)) label = "تلقائي (Master HLS)";
-
-      streams.push({
-        label,
-        url: clean,
-        referer: refererOrigin,
-        userAgent: userAgent || ""
-      });
-    }
-
-    streams.sort((a, b) => {
-      const aScore = a.url.includes("master") ? 10000 : parseInt(a.label, 10) || 0;
-      const bScore = b.url.includes("master") ? 10000 : parseInt(b.label, 10) || 0;
-      return bScore - aScore;
-    });
-    return streams;
-  }
-
-  async function resolveStreamFromEmbed(embedUrl, watchPageUrl) {
-    const watchOrigin = new URL(watchPageUrl).origin + "/";
-    const targetUrl = resolveUrl(embedUrl, watchOrigin);
-
-    try {
-      const res = await fetchHtml(targetUrl, watchPageUrl, false);
-      const combined = res.html + "\n" + unpackDeanEdwards(res.html);
-      const direct = extractMediaUrlsFromText(combined, new URL(res.url).origin + "/", res.userAgent);
-      if (direct.length > 0) return direct;
-    } catch (_) {}
-
-    // Fallback via WebView for SPA embeds (e.g. Byse / Dood / Streamtape)
-    try {
-      const wvRes = await fetchHtml(targetUrl, watchPageUrl, true);
-      const wvCombined = wvRes.html + "\n" + unpackDeanEdwards(wvRes.html);
-      const wvStreams = extractMediaUrlsFromText(wvCombined, new URL(wvRes.url).origin + "/", wvRes.userAgent);
-      if (wvStreams.length > 0) return wvStreams;
-    } catch (_) {}
-
-    return [];
-  }
-
-  function extractFullMetaLines(doc, item) {
-    const metaLines = [];
-    const seen = new Set();
-
-    const ratingVal = (
-      doc.querySelector('[itemprop="ratingValue"]')?.textContent ||
-      doc.querySelector(".imdbS strong, .imdbRating")?.textContent ||
-      item?.rating ||
-      ""
-    )
-      .replace(/[^\d.]/g, "")
-      .trim();
-    if (ratingVal) {
-      metaLines.push(`التقييم : ★ ${ratingVal}`);
-    }
-
-    const dir = (doc.querySelector('[itemprop="director"] [itemprop="name"], [itemprop="director"]')?.textContent || "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (dir) metaLines.push(`المخرج : ${dir}`);
-
-    const datePub = (doc.querySelector('[itemprop="datePublished"]')?.textContent || "").replace(/\s+/g, " ").trim();
-    if (datePub) metaLines.push(`تاريخ النشر : ${datePub}`);
-
-    doc.querySelectorAll(".RightTaxContent li, .SingleInfo li, .taxBox li").forEach((li) => {
-      const label = (li.querySelector("span, strong")?.textContent || "").replace(/[:：]/g, "").replace(/\s+/g, " ").trim();
-      const links = Array.from(li.querySelectorAll("a"))
-        .map((a) => (a.textContent || "").replace(/\s+/g, " ").trim())
-        .filter(Boolean)
-        .join(" • ");
-      if (label && links) {
-        const line = `${label} : ${links}`;
-        if (!seen.has(line)) {
-          seen.add(line);
-          metaLines.push(line);
-        }
-      }
-    });
-
-    if (item?.quality && !metaLines.some((l) => l.includes("الجودة"))) {
-      metaLines.push(`الجودة : ${item.quality}`);
-    }
-    if (item?.genre && !metaLines.some((l) => l.includes("النوع") || l.includes("التصنيف"))) {
-      metaLines.push(`التصنيف : ${item.genre}`);
-    }
-
-    return metaLines;
-  }
-
-  function extractStory(doc, item) {
-    const candidates = [
-      doc.querySelector('[itemprop="description"]')?.textContent,
-      doc.querySelector(".story p, .StoryLine p, .post-story")?.textContent,
-      doc.querySelector('meta[property="og:description"]')?.getAttribute("content"),
-      doc.querySelector('meta[name="description"]')?.getAttribute("content"),
-      item?.story
-    ];
-    for (const c of candidates) {
-      const clean = (c || "").replace(/\s+/g, " ").trim();
-      if (clean && clean.length > 10) return clean;
-    }
-    return "";
-  }
-
-  async function extractServersFromDetailDoc(doc, baseUrl, pageUrl) {
-    let watchDoc = doc;
-    let watchPageUrl = pageUrl;
-    let serverEls = Array.from(watchDoc.querySelectorAll("#WatchList ul#watch li[data-watch], .ServersList li[data-watch]"));
-
-    if (serverEls.length === 0) {
-      const watchAnchor = doc.querySelector('a[href*="/watch"]');
-      const watchHref = watchAnchor?.getAttribute("href")
-        ? resolveUrl(watchAnchor.getAttribute("href"), baseUrl)
-        : `${pageUrl.replace(/\/+$/, "")}/watch`;
-      const wRes = await fetchHtml(watchHref, pageUrl);
-      watchDoc = parseDoc(wRes.html);
-      watchPageUrl = wRes.url || watchHref;
-      serverEls = Array.from(watchDoc.querySelectorAll("#WatchList ul#watch li[data-watch], .ServersList li[data-watch]"));
-    }
-
-    const candidates = serverEls.slice(0, 6).map((li, idx) => ({
-      name: (li.textContent || `سيرفر ${idx + 1}`).replace(/\s+/g, " ").trim(),
-      embedUrl: (li.getAttribute("data-watch") || "").trim()
-    })).filter((c) => Boolean(c.embedUrl));
-
-    const resolved = await Promise.all(
-      candidates.map(async (c) => {
-        try {
-          const streams = await resolveStreamFromEmbed(c.embedUrl, watchPageUrl);
-          if (!streams.length) return null;
-          return {
-            name: c.name,
-            quality: streams.map((s) => s.label).slice(0, 2).join(" / "),
-            streams
-          };
-        } catch (_) {
-          return null;
-        }
-      })
-    );
-
-    return resolved.filter(Boolean);
-  }
-
-  const aflamfreeProvider = {
+  window.StreamixySources = window.StreamixySources || {};
+  window.StreamixySources.aflamfree = {
     id: "aflamfree",
-    order: 4,
     name: "أفلام فري • AflamFree",
     shortName: "أفلام فري",
+    logo: LOGO_SVG,
+    desc: "أفلام ومسلسلات • HD",
 
-    getSections() {
-      return [
-        { id: "last", title: "المضاف حديثاً", path: "/last" },
-        { id: "foreign", title: "أفلام أجنبية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9" },
-        { id: "action", title: "أفلام الأكشن", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d9%84%d8%a3%d9%83%d8%b4%d9%86" },
-        { id: "horror", title: "أفلام الرعب", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d9%84%d8%b1%d8%b9%d8%a8" },
-        { id: "romance", title: "أفلام الرومانسية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d9%84%d8%b1%d9%88%d9%85%d8%a7%d9%86%d8%b3%d9%8a%d8%a9" },
-        { id: "comedy", title: "أفلام الكوميديا", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d9%84%d9%83%d9%88%d9%85%d9%8a%d8%af%d9%8a%d8%a7" },
-        { id: "crime", title: "أفلام الجريمة", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d9%84%d8%ac%d8%b1%d9%8a%d9%85%d8%a9" },
-        { id: "thriller", title: "أفلام الإثارة", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d9%84%d8%a5%d8%ab%d8%a7%d8%b1%d8%a9" },
-        { id: "adventure", title: "أفلام المغامرات", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d9%84%d9%85%d8%ba%d8%a7%d9%85%d8%b1%d8%a7%d8%aa" },
-        { id: "drama", title: "أفلام الدراما", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d9%84%d8%af%d8%b1%d8%a7%d9%85%d8%a7" },
-        { id: "indian", title: "أفلام هندية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d9%87%d9%86%d8%af%d9%8a%d9%87" },
-        { id: "turkish", title: "أفلام تركية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%aa%d8%b1%d9%83%d9%8a%d8%a9" },
-        { id: "asian", title: "أفلام آسيوية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%b3%d9%8a%d9%88%d9%8a%d8%a9" },
-        { id: "cartoon", title: "كارتون وانمي", path: "/category/%d9%83%d8%a7%d8%b1%d8%aa%d9%88%d9%86-%d9%88%d8%a7%d9%86%d9%85%d9%8a" },
-        { id: "r-rated", title: "أفلام بتصنيف R", path: "/tag/r-rated-movies" },
-        { id: "adults-cat", title: "أفلام للكبار فقط", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a%d8%a9/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d9%84%d9%84%d9%83%d8%a8%d8%a7%d8%b1-%d9%81%d9%82%d8%b7" }
-      ];
+    async getSections() {
+      if (cachedSections && cachedSections.length > 6) return cachedSections;
+      try {
+        const res = await fetchAf("/");
+        cachedSections = mergeSections(U().parseHtml(res.html));
+        return cachedSections;
+      } catch (_) {
+        return DEFAULT_SECTIONS;
+      }
     },
 
     async getItems(section, page = 1) {
-      let path = section?.path || "/last";
-      if (page > 1) {
-        if (path === "/last") {
-          path = `/last?paged=${page}`;
-        } else {
-          path = `${path.replace(/\/+$/, "")}/page/${page}`;
-        }
-      }
-      const { html, baseUrl } = await fetchHtml(path);
-      return parseArchive(parseDoc(html), baseUrl);
+      const path = section?.path || "/last";
+      const target = page > 1
+        ? (path.includes("?") ? `${path}&paged=${page}` : `${path.replace(/\/$/, "")}/page/${page}`)
+        : path;
+      const res = await fetchAf(target);
+      return parseCards(U().parseHtml(res.html), res.baseUrl);
     },
 
-    async search(query, page = 1) {
+    async search(query) {
       const q = encodeURIComponent(String(query || "").trim());
-      const path = page > 1 ? `/?s=${q}&paged=${page}` : `/?s=${q}`;
-      const { html, baseUrl } = await fetchHtml(path);
-      return parseArchive(parseDoc(html), baseUrl);
+      const res = await fetchAf(`/?s=${q}`);
+      return parseCards(U().parseHtml(res.html), res.baseUrl);
     },
 
     async getDetails(item) {
-      const { html, baseUrl, url: finalUrl } = await fetchHtml(item.url);
-      const doc = parseDoc(html);
+      const url = typeof item === "string" ? item : item?.url;
+      if (!url) return null;
+      const res = await fetchAf(url);
+      const doc = U().parseHtml(res.html);
 
-      const title = (doc.querySelector("h1")?.textContent || item.title || "").replace(/\s+/g, " ").trim();
-      const posterEl = doc.querySelector('.MainSingle img[itemprop="image"], .MainSingle img, .Poster img');
-      const ogImg = doc.querySelector('meta[property="og:image"]')?.getAttribute("content");
-      const poster = cleanPoster(posterEl?.getAttribute("data-src") || posterEl?.getAttribute("src") || ogImg) || item.poster || "";
+      const title = U().cleanText(doc.querySelector("h1.Title, h1, .title")?.textContent || item?.title || "");
+      const poster = U().cleanPoster(
+        doc.querySelector(".poster img, .movie-poster img, img.wp-post-image")?.getAttribute("data-src") ||
+        doc.querySelector(".poster img, .movie-poster img, img.wp-post-image")?.getAttribute("src") ||
+        item?.poster,
+        res.baseUrl
+      );
+      const story = U().cleanText(
+        doc.querySelector(".story, .Story, .description, p")?.textContent ||
+        doc.querySelector('meta[name="description"]')?.getAttribute("content") ||
+        ""
+      );
 
-      const story = extractStory(doc, item);
-      const metaLines = extractFullMetaLines(doc, item);
-      const servers = await extractServersFromDetailDoc(doc, baseUrl, finalUrl || item.url);
+      const episodes = [];
+      for (const a of doc.querySelectorAll(".EpsList a[href], .episodes a[href]")) {
+        const epUrl = U().absUrl(a.getAttribute("href") || "", res.baseUrl);
+        if (epUrl) {
+          episodes.push({
+            number: episodes.length + 1,
+            title: U().cleanText(a.textContent || "") || `الحلقة ${episodes.length + 1}`,
+            url: epUrl,
+            poster,
+            story
+          });
+        }
+      }
 
-      return {
-        type: "movie",
-        title,
-        poster,
-        story,
-        metaLines,
-        meta: metaLines.join(" • "),
-        servers
-      };
+      return { ...item, title: title || item?.title, poster, story: story || "لا تتوفر قصة إضافية.", episodes };
     },
 
-    async getEpisodeServers(episode) {
-      const { html, baseUrl, url: finalUrl } = await fetchHtml(episode.url);
-      return extractServersFromDetailDoc(parseDoc(html), baseUrl, finalUrl || episode.url);
-    },
+    async getStreams(item) {
+      const detailUrl = typeof item === "string" ? item : item?.url;
+      if (!detailUrl) return [];
+      const base = detailUrl.replace(/\/+$/, "");
+      const watchUrl = base.endsWith("/watch") ? base : `${base}/watch`;
+      const dlUrl = base.endsWith("/download") ? base : `${base}/download`;
 
-    __test: {
-      parseArchive,
-      unpackDeanEdwards,
-      extractMediaUrlsFromText,
-      extractFullMetaLines,
-      extractStory
+      const [wRes, dlRes] = await Promise.allSettled([
+        fetchAf(watchUrl, { referer: detailUrl }),
+        fetchAf(dlUrl, { referer: detailUrl })
+      ]);
+
+      const tasks = [];
+
+      if (wRes.status === "fulfilled") {
+        const wDoc = U().parseHtml(wRes.value.html);
+        for (const el of wDoc.querySelectorAll("#WatchList ul#watch li[data-watch], ul#watch li[data-watch], [data-watch], iframe[src]")) {
+          const embed = U().absUrl(
+            el.getAttribute("data-watch") || el.getAttribute("src") || "",
+            wRes.value.baseUrl
+          );
+          if (!embed || embed.includes("about:blank")) continue;
+          const label = U().cleanText(el.textContent || "") || "سيرفر مشاهدة";
+          tasks.push(
+            U().withTimeout(
+              U().resolveEmbedUrl(embed, watchUrl, label, "HD"),
+              6000,
+              []
+            )
+          );
+        }
+      }
+
+      if (dlRes.status === "fulfilled") {
+        const dDoc = U().parseHtml(dlRes.value.html);
+        for (const a of dDoc.querySelectorAll("a[href]")) {
+          const href = U().absUrl(a.getAttribute("href") || "", dlRes.value.baseUrl);
+          const text = U().cleanText(a.textContent || "");
+          if (!href || href.includes("aflamfree.one") || !/bysesukior|mediafire|mixdrop|dood|uqload|mp4|mkv|lplaygo|streamtape|vid/i.test(href + " " + text)) continue;
+          tasks.push(
+            U().withTimeout(
+              U().resolveEmbedUrl(href, dlUrl, `تحميل • ${text || "سيرفر"}`, "تحميل"),
+              6000,
+              []
+            )
+          );
+        }
+      }
+
+      const settled = await Promise.allSettled(tasks);
+      const out = [];
+      const seen = new Set();
+      for (const r of settled) {
+        if (r.status !== "fulfilled" || !Array.isArray(r.value)) continue;
+        for (const st of r.value) {
+          if (!st?.url || seen.has(st.url)) continue;
+          seen.add(st.url);
+          out.push(st);
+        }
+      }
+      return out;
     }
   };
-
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources[aflamfreeProvider.id] = aflamfreeProvider;
 })();

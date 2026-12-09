@@ -1,25 +1,29 @@
 package com.streamixy.app
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -32,51 +36,91 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        private const val DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        private const val PREFS_UI = "oemixy_ui_prefs"
+        private const val KEY_THEME = "theme_mode"
+        private const val PREFS_CF = "oemixy_cf_prefs"
+        private const val CF_TTL_MS = 24L * 60L * 60L * 1000L // 24 hours
+        private const val LONG_PRESS_MS = 500L
+    }
+
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
-    private lateinit var cfOverlay: LinearLayout
-    private lateinit var cfStatusText: TextView
-    private var challengeWebView: WebView? = null
     private lateinit var updateManager: UpdateManager
-    private var initialUpdateChecked = false
-    private lateinit var defaultBrowserUa: String
-    private val webViewFetchMutex = Mutex()
-    @Volatile
-    private var cfCancelled = false
 
-    @SuppressLint("SetJavaScriptEnabled", "AllowFileAccessFromFileURLs")
+    // Compact Floating Cloudflare WebView + TV Remote D-Pad Virtual Cursor
+    private lateinit var cfOverlay: FrameLayout
+    private lateinit var cfHintLabel: TextView
+    private lateinit var challengeWebView: WebView
+    private lateinit var virtualCursorView: VirtualCursorView
+    private val cfMutex = Mutex()
+    private var activeCfDeferred: CompletableDeferred<String?>? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var isOkPressed = false
+    private var isOkLongTriggered = false
+    private var okHoldCount = 0
+    private val okLongPressRunnable = Runnable {
+        if (isOkPressed && !isOkLongTriggered) {
+            isOkLongTriggered = true
+            sendTvKey("LONG_OK") {}
+        }
+    }
+
+    private var cfMoveStreak = 0
+    private var initialUpdateChecked = false
+
+    private val trustAllSslFactory by lazy {
+        val trustAll = arrayOf<TrustManager>(
+            @SuppressLint("CustomX509TrustManager")
+            object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+        )
+        SSLContext.getInstance("TLS").apply {
+            init(null, trustAll, SecureRandom())
+        }.socketFactory
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         updateManager = UpdateManager(this)
-        defaultBrowserUa = try {
-            WebSettings.getDefaultUserAgent(this)
-        } catch (_: Exception) {
-            "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-        }
 
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-        }
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+
+        val savedTheme = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+            .getString(KEY_THEME, "dark") ?: "dark"
 
         rootContainer = FrameLayout(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            setBackgroundColor(if (savedTheme == "transparent") Color.TRANSPARENT else Color.parseColor("#05070a"))
         }
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(Color.TRANSPARENT)
             overScrollMode = View.OVER_SCROLL_NEVER
             isFocusable = true
             isFocusableInTouchMode = true
@@ -91,32 +135,34 @@ class MainActivity : AppCompatActivity() {
                 allowFileAccessFromFileURLs = true
                 @Suppress("DEPRECATION")
                 allowUniversalAccessFromFileURLs = true
-                setSupportMultipleWindows(false)
-                javaScriptCanOpenWindowsAutomatically = false
                 mediaPlaybackRequiresUserGesture = false
-                cacheMode = WebSettings.LOAD_NO_CACHE
+                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                cacheMode = WebSettings.LOAD_DEFAULT
+                userAgentString = DESKTOP_UA
             }
 
+            cookieManager.setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(TvBridge(), "AndroidBridge")
 
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): Boolean {
-                    val url = request?.url?.toString().orEmpty()
-                    return !url.startsWith("file://")
-                }
-
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    val mode = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                        .getString(KEY_THEME, "dark") ?: "dark"
+                    applyThemeToWeb(mode)
+
                     if (!initialUpdateChecked) {
                         initialUpdateChecked = true
                         lifecycleScope.launch {
-                            val avail = updateManager.checkForUpdateAvailability()
-                            notifyJsStatus(avail.message)
-                            if (avail.hasUpdate) {
-                                notifyJsUpdateAvailable(avail.remoteVersion, avail.currentVersion, avail.message)
+                            val check = updateManager.checkForUpdateAvailability()
+                            if (check.available) {
+                                notifyJsUpdateAvailable(
+                                    check.remoteVersion,
+                                    check.currentVersion,
+                                    check.message
+                                )
+                            } else {
+                                notifyJsStatus("OEMixy v${updateManager.getEffectiveVersion()}")
                             }
                         }
                     }
@@ -124,15 +170,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        cfOverlay = buildCfOverlay()
+        setupChallengeOverlay(cookieManager)
 
-        rootContainer.addView(
-            cfOverlay,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
         rootContainer.addView(
             webView,
             FrameLayout.LayoutParams(
@@ -140,138 +179,178 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        rootContainer.addView(
+            cfOverlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
         setContentView(rootContainer)
         loadEntryPage()
     }
 
-    private fun buildCfOverlay(): LinearLayout {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F505070B"))
-            visibility = View.GONE
-            alpha = 0f
-            isClickable = false
-            isFocusable = false
-        }
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            setBackgroundColor(Color.parseColor("#FF0E141E"))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-
-        cfStatusText = TextView(this).apply {
-            text = "التحقق من حماية الموقع — اضغط موافق إذا ظهر مربع التحقق"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(typeface, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        val cancelBtn = Button(this).apply {
-            text = "إلغاء"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#263142"))
-                cornerRadius = dp(6).toFloat()
-            }
-            setOnClickListener {
-                cfCancelled = true
-                hideCfOverlay()
-            }
-        }
-
-        header.addView(cfStatusText)
-        header.addView(cancelBtn)
-        container.addView(header)
-        return container
-    }
-
     @SuppressLint("SetJavaScriptEnabled")
-    private fun getOrCreateChallengeWebView(): WebView {
-        challengeWebView?.let { return it }
-        val wv = WebView(this).apply {
-            isFocusable = true
-            isFocusableInTouchMode = true
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                @Suppress("DEPRECATION")
-                databaseEnabled = true
-                userAgentString = defaultBrowserUa
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
-                loadsImagesAutomatically = true
-                blockNetworkImage = false
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            }
-            webChromeClient = WebChromeClient()
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    private fun setupChallengeOverlay(cookieManager: CookieManager) {
+        cfOverlay = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#B804060A"))
+            isClickable = true
         }
-        cfOverlay.addView(
-            wv,
-            LinearLayout.LayoutParams(
+
+        // Compact floating centered card for Cloudflare / verification on TV
+        val cardWidth = (resources.displayMetrics.widthPixels * 0.56f).toInt().coerceIn(dp(440), dp(680))
+        val cardHeight = (resources.displayMetrics.heightPixels * 0.58f).toInt().coerceIn(dp(290), dp(420))
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F50B0F16"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#F5B942"))
+            }
+            clipToOutline = true
+            layoutParams = FrameLayout.LayoutParams(cardWidth, cardHeight, Gravity.CENTER)
+        }
+
+        cfHintLabel = TextView(this).apply {
+            text = "التحقق الأمني • حرّك المؤشر بالأسهم واضغط OK للتأكيد • BACK للإلغاء"
+            setTextColor(Color.parseColor("#F5B942"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#FF121822"))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+
+        val webWrapper = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
                 1f
             )
+        }
+
+        challengeWebView = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#0D1219"))
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                userAgentString = DESKTOP_UA
+                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                useWideViewPort = true
+                loadWithOverviewMode = true
+            }
+            cookieManager.setAcceptThirdPartyCookies(this, true)
+        }
+
+        virtualCursorView = VirtualCursorView(this)
+
+        webWrapper.addView(
+            challengeWebView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         )
-        challengeWebView = wv
-        return wv
+        webWrapper.addView(
+            virtualCursorView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        card.addView(cfHintLabel)
+        card.addView(webWrapper)
+        cfOverlay.addView(card)
     }
 
-    private fun hideCfOverlay() {
-        cfOverlay.visibility = View.GONE
-        cfOverlay.alpha = 0f
-        cfOverlay.isClickable = false
-        cfOverlay.isFocusable = false
-        webView.bringToFront()
-        webView.requestFocus()
+    private fun rootHostKey(urlStr: String): String {
+        return runCatching {
+            URL(urlStr).host.lowercase().removePrefix("www.")
+        }.getOrDefault("")
     }
 
-    private fun loadEntryPage() {
-        webView.clearCache(true)
+    private fun markHostSolved(urlStr: String) {
+        val host = rootHostKey(urlStr)
+        if (host.isBlank()) return
+        getSharedPreferences(PREFS_CF, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("cf_solved_$host", System.currentTimeMillis())
+            .apply()
+        runCatching { CookieManager.getInstance().flush() }
+    }
+
+    private fun isHostSolvedToday(urlStr: String): Boolean {
+        val host = rootHostKey(urlStr)
+        if (host.isBlank()) return false
+        val ts = getSharedPreferences(PREFS_CF, Context.MODE_PRIVATE)
+            .getLong("cf_solved_$host", 0L)
+        if (System.currentTimeMillis() - ts > CF_TTL_MS) return false
+        val cookies = runCatching { CookieManager.getInstance().getCookie(urlStr).orEmpty() }.getOrDefault("")
+        return cookies.contains("cf_clearance")
+    }
+
+    private fun loadEntryPage(cacheBustVersion: Int? = null) {
         val localHtml = updateManager.getLocalEntryFile()
-        if (localHtml.exists()) {
-            webView.loadUrl("file://${localHtml.absolutePath}")
+        if (updateManager.hasLocalOta() && localHtml.exists()) {
+            val suffix = if (cacheBustVersion != null) {
+                "?v=$cacheBustVersion&t=${System.currentTimeMillis()}"
+            } else {
+                "?v=${updateManager.getEffectiveVersion()}"
+            }
+            webView.loadUrl("file://${localHtml.absolutePath}$suffix")
         } else {
             webView.loadUrl("file:///android_asset/index.html")
         }
     }
 
-    private fun reloadEntryPage() {
+    private fun reloadEntryPage(cacheBustVersion: Int? = null) {
         runOnUiThread {
-            loadEntryPage()
+            webView.clearCache(true)
+            loadEntryPage(cacheBustVersion)
+        }
+    }
+
+    private fun applyThemeToWeb(mode: String) {
+        val isTrans = mode == "transparent"
+        runOnUiThread {
+            rootContainer.setBackgroundColor(if (isTrans) Color.TRANSPARENT else Color.parseColor("#05070a"))
+            webView.setBackgroundColor(Color.TRANSPARENT)
+            webView.evaluateJavascript(
+                "if (window.onAndroidTheme) window.onAndroidTheme('${if (isTrans) "transparent" else "dark"}');",
+                null
+            )
         }
     }
 
     private fun notifyJsStatus(message: String) {
-        val escaped = JSONObject.quote(message)
+        val escaped = escapeJs(message)
         runOnUiThread {
             webView.evaluateJavascript(
-                "if (window.onAndroidStatus) window.onAndroidStatus($escaped);",
+                "if (window.onAndroidStatus) window.onAndroidStatus(\"$escaped\");",
                 null
             )
         }
     }
 
     private fun notifyJsUpdateAvailable(remoteVersion: Int, currentVersion: Int, message: String) {
-        val escaped = JSONObject.quote(message)
+        val escaped = escapeJs(message)
         runOnUiThread {
             webView.evaluateJavascript(
-                "if (window.onUpdateAvailable) window.onUpdateAvailable($remoteVersion, $currentVersion, $escaped);",
+                "if (window.onUpdateAvailable) window.onUpdateAvailable($remoteVersion, $currentVersion, \"$escaped\");",
                 null
             )
         }
+    }
+
+    private fun escapeJs(text: String): String {
+        return text
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", " ")
+            .replace("\r", "")
     }
 
     private fun sendTvKey(keyName: String, onHandledFalse: () -> Unit) {
@@ -284,413 +363,437 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent()
 
-        webView.evaluateJavascript(js) { rawResult ->
-            val handled = rawResult?.trim() == "true"
-            if (!handled) {
-                onHandledFalse()
+        runOnUiThread {
+            webView.evaluateJavascript(js) { rawResult ->
+                val handled = rawResult?.trim() == "true"
+                if (!handled) {
+                    onHandledFalse()
+                }
             }
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (cfOverlay.visibility == View.VISIBLE && cfOverlay.alpha > 0.5f) {
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                cfCancelled = true
-                hideCfOverlay()
-                return true
-            }
-            return super.onKeyDown(keyCode, event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (cfOverlay.visibility == View.VISIBLE) {
+            return handleCfOverlayKey(event)
         }
 
-        return when (keyCode) {
+        val keyCode = event.keyCode
+        val isOkKey = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+        if (isOkKey) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) {
+                    isOkPressed = true
+                    isOkLongTriggered = false
+                    okHoldCount = 0
+                    mainHandler.removeCallbacks(okLongPressRunnable)
+                    mainHandler.postDelayed(okLongPressRunnable, LONG_PRESS_MS)
+                } else {
+                    okHoldCount++
+                    if (!isOkLongTriggered && (event.repeatCount >= 4 || okHoldCount >= 4)) {
+                        isOkLongTriggered = true
+                        mainHandler.removeCallbacks(okLongPressRunnable)
+                        sendTvKey("LONG_OK") {}
+                    }
+                }
+                return true
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                mainHandler.removeCallbacks(okLongPressRunnable)
+                val wasLong = isOkLongTriggered
+                isOkPressed = false
+                isOkLongTriggered = false
+                if (!wasLong) {
+                    sendTvKey("OK") {}
+                }
+                return true
+            }
+        }
+
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    sendTvKey("UP") {}
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    sendTvKey("DOWN") {}
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    sendTvKey("LEFT") {}
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    sendTvKey("RIGHT") {}
+                    return true
+                }
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_BOOKMARK,
+                KeyEvent.KEYCODE_INFO -> {
+                    sendTvKey("LONG_OK") {}
+                    return true
+                }
+                KeyEvent.KEYCODE_SEARCH -> {
+                    sendTvKey("SEARCH") {}
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_ESCAPE -> {
+                    sendTvKey("BACK") {
+                        finishAndRemoveTask()
+                    }
+                    return true
+                }
+            }
+        }
+
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun handleCfOverlayKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_UP) {
+            cfMoveStreak = 0
+            return code == KeyEvent.KEYCODE_DPAD_UP ||
+                code == KeyEvent.KEYCODE_DPAD_DOWN ||
+                code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                code == KeyEvent.KEYCODE_ENTER ||
+                code == KeyEvent.KEYCODE_BACK
+        }
+
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+
+        cfMoveStreak = if (event.repeatCount > 0) (cfMoveStreak + 1).coerceAtMost(8) else 0
+        val step = 22f + cfMoveStreak * 7f
+
+        return when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> {
-                sendTvKey("UP") {}
+                val edge = virtualCursorView.moveBy(0f, -step)
+                if (edge) challengeWebView.scrollBy(0, -100)
                 true
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                sendTvKey("DOWN") {}
+                val edge = virtualCursorView.moveBy(0f, step)
+                if (edge) challengeWebView.scrollBy(0, 100)
                 true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                sendTvKey("LEFT") {}
+                virtualCursorView.moveBy(-step, 0f)
                 true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                sendTvKey("RIGHT") {}
+                virtualCursorView.moveBy(step, 0f)
                 true
             }
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER -> {
-                sendTvKey("OK") {}
-                true
-            }
-            KeyEvent.KEYCODE_SEARCH -> {
-                sendTvKey("SEARCH") {}
+                simulateWebTouchClick(virtualCursorView.cursorX, virtualCursorView.cursorY)
                 true
             }
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_ESCAPE -> {
-                sendTvKey("BACK") {
-                    finishAndRemoveTask()
-                }
+                hideCfOverlay()
+                activeCfDeferred?.complete(null)
+                activeCfDeferred = null
                 true
             }
-            else -> super.onKeyDown(keyCode, event)
+            else -> super.dispatchKeyEvent(event)
         }
     }
 
-    private fun isChallengeResponse(code: Int, cfHeader: String?, body: String): Boolean {
-        if (!cfHeader.isNullOrBlank()) return true
-        if (code == 403 || code == 503 || code == 429) {
-            if (body.contains("_cf_chl_opt", ignoreCase = true) ||
-                body.contains("Just a moment", ignoreCase = true) ||
-                body.contains("cf-browser-verification", ignoreCase = true) ||
-                body.contains("challenges.cloudflare.com", ignoreCase = true) ||
-                body.contains("Enable JavaScript and cookies to continue", ignoreCase = true) ||
-                body.contains("ddos-guard", ignoreCase = true) ||
-                body.contains("Checking your browser", ignoreCase = true) ||
-                body.contains("Attention Required", ignoreCase = true)
-            ) {
-                return true
-            }
-        }
-        return false
+    private fun simulateWebTouchClick(x: Float, y: Float) {
+        virtualCursorView.triggerClickPulse()
+        val downTime = SystemClock.uptimeMillis()
+        val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
+        val upEvent = MotionEvent.obtain(downTime, downTime + 45L, MotionEvent.ACTION_UP, x, y, 0)
+        challengeWebView.dispatchTouchEvent(downEvent)
+        challengeWebView.dispatchTouchEvent(upEvent)
+        downEvent.recycle()
+        upEvent.recycle()
     }
 
-    private suspend fun fetchViaWebView(
-        urlStr: String,
-        headersMap: Map<String, String>,
-        interactiveAllowed: Boolean
-    ): JSONObject = webViewFetchMutex.withLock {
-        val result = JSONObject()
-        cfCancelled = false
-        var overlayShown = false
-
-        try {
-            withContext(Dispatchers.Main) {
-                val wv = getOrCreateChallengeWebView()
-                // Start in full-size background layer behind main webView so Cloudflare executes normal viewport checks
-                cfOverlay.visibility = View.VISIBLE
-                cfOverlay.alpha = 0.02f
-                cfOverlay.isClickable = false
-                cfOverlay.isFocusable = false
-                webView.bringToFront()
-
-                val pageStarted = CompletableDeferred<Unit>()
-                wv.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView?,
-                        request: WebResourceRequest?
-                    ): Boolean {
-                        val nextUrl = request?.url?.toString().orEmpty()
-                        return !nextUrl.startsWith("http://") && !nextUrl.startsWith("https://")
-                    }
-
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        super.onPageFinished(view, url)
-                        if (!pageStarted.isCompleted) {
-                            pageStarted.complete(Unit)
-                        }
-                    }
-                }
-
-                val extraHeaders = mutableMapOf<String, String>()
-                headersMap.forEach { (k, v) ->
-                    if (!k.equals("X-Use-WebView", ignoreCase = true) && v.isNotBlank()) {
-                        extraHeaders[k] = v
-                    }
-                }
-                if (extraHeaders.isEmpty()) {
-                    wv.loadUrl(urlStr)
-                } else {
-                    wv.loadUrl(urlStr, extraHeaders)
-                }
-            }
-
-            var finalUrl = urlStr
-            var finalHtml = ""
-            val startTime = System.currentTimeMillis()
-            val maxWaitMs = if (interactiveAllowed) 45_000L else 14_000L
-            val deadline = startTime + maxWaitMs
-
-            while (System.currentTimeMillis() < deadline && !cfCancelled) {
-                delay(450)
-                val probe = withContext(Dispatchers.Main) {
-                    val d = CompletableDeferred<String>()
-                    val wv = challengeWebView
-                    if (wv == null) {
-                        d.complete("{}")
-                    } else {
-                        val js = """
-                            (function() {
-                                try {
-                                    var t = (document.title || '').toLowerCase();
-                                    var h = document.documentElement ? document.documentElement.outerHTML : '';
-                                    var blocked = t.indexOf('just a moment') !== -1 ||
-                                        t.indexOf('attention required') !== -1 ||
-                                        t.indexOf('ddos-guard') !== -1 ||
-                                        h.indexOf('_cf_chl_opt') !== -1 ||
-                                        h.indexOf('cf-browser-verification') !== -1 ||
-                                        h.indexOf('challenges.cloudflare.com') !== -1 ||
-                                        h.indexOf('Enable JavaScript and cookies to continue') !== -1 ||
-                                        h.indexOf('Checking your browser before accessing') !== -1;
-                                    return JSON.stringify({
-                                        ready: document.readyState,
-                                        blocked: blocked,
-                                        len: h.length,
-                                        url: location.href,
-                                        html: blocked ? '' : h
-                                    });
-                                } catch (e) {
-                                    return JSON.stringify({ error: String(e) });
-                                }
-                            })();
-                        """.trimIndent()
-                        wv.evaluateJavascript(js) { res ->
-                            d.complete(res ?: "{}")
-                        }
-                    }
-                    d.await()
-                }
-
-                val cleanJson = try {
-                    if (probe.startsWith("\"")) JSONObject("{\"v\":$probe}").getString("v") else probe
-                } catch (_: Exception) {
-                    "{}"
-                }
-                val obj = try {
-                    JSONObject(cleanJson)
-                } catch (_: Exception) {
-                    JSONObject()
-                }
-
-                val blocked = obj.optBoolean("blocked", true)
-                val ready = obj.optString("ready", "loading")
-                val len = obj.optInt("len", 0)
-                val html = obj.optString("html", "")
-                val u = obj.optString("url", urlStr)
-
-                if (!blocked && len > 600 && (ready == "complete" || ready == "interactive" || len > 2500)) {
-                    finalUrl = u
-                    finalHtml = html
-                    CookieManager.getInstance().flush()
-                    break
-                }
-
-                // If Cloudflare Turnstile requires user click, bring challenge overlay to foreground after 4 seconds
-                if (interactiveAllowed && !overlayShown && (System.currentTimeMillis() - startTime) > 4000L) {
-                    overlayShown = true
-                    withContext(Dispatchers.Main) {
-                        cfOverlay.alpha = 1f
-                        cfOverlay.isClickable = true
-                        cfOverlay.isFocusable = true
-                        cfOverlay.bringToFront()
-                        challengeWebView?.requestFocus()
-                    }
-                }
-            }
-
-            withContext(Dispatchers.Main) {
-                challengeWebView?.loadUrl("about:blank")
-                hideCfOverlay()
-            }
-
-            val ok = finalHtml.isNotBlank() && !cfCancelled
-            result.put("ok", ok)
-            result.put("status", if (ok) 200 else 403)
-            result.put("url", finalUrl)
-            result.put("body", finalHtml)
-            result.put("userAgent", defaultBrowserUa)
-            result.put("cfAttempted", true)
-            result.put("cancelled", cfCancelled)
-            if (!ok) {
-                result.put(
-                    "error",
-                    if (cfCancelled) "تم إلغاء التحقق" else "تعذر تجاوز حماية Cloudflare (HTTP 403)"
-                )
-            }
-        } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                hideCfOverlay()
-            }
-            result.put("ok", false)
-            result.put("status", 0)
-            result.put("url", urlStr)
-            result.put("body", "")
-            result.put("cfAttempted", true)
-            result.put("error", e.message ?: "WebView fetch error")
+    private fun hideCfOverlay() {
+        runOnUiThread {
+            cfOverlay.visibility = View.GONE
+            webView.requestFocus()
         }
-        result
+    }
+
+    private fun isCloudflareChallenge(html: String, status: Int): Boolean {
+        if (html.isBlank()) return status == 403 || status == 503
+        val lower = html.lowercase()
+        val hasCfMarker = lower.contains("cf-chl") ||
+            lower.contains("__cf_chl_") ||
+            lower.contains("challenges.cloudflare.com") ||
+            lower.contains("challenge-platform") ||
+            lower.contains("<title>just a moment...</title>") ||
+            lower.contains("ستوب! المخرج عايز كدة")
+        return hasCfMarker && (status == 403 || status == 503 || html.length < 180000)
     }
 
     private suspend fun executeHttpRequest(
         urlStr: String,
-        method: String,
-        headersJson: String,
-        bodyStr: String?
-    ): JSONObject {
-        val headersMap = mutableMapOf<String, String>()
+        headersJson: String
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val customHeaders = mutableMapOf<String, String>()
+        var useWebView = false
+        var timeoutMs = 9000
+        var postBody: String? = null
+        var returnCookies = false
+
         if (headersJson.isNotBlank()) {
-            try {
+            runCatching {
                 val obj = JSONObject(headersJson)
-                obj.keys().forEach { key ->
-                    headersMap[key] = obj.optString(key, "")
-                }
-            } catch (_: Exception) {}
-        }
-
-        val forceWebView = headersMap["X-Use-WebView"] == "1" && method.equals("GET", ignoreCase = true)
-        if (forceWebView) {
-            return fetchViaWebView(urlStr, headersMap, interactiveAllowed = true)
-        }
-
-        val httpRes = withContext(Dispatchers.IO) {
-            val result = JSONObject()
-            var needsChallengeFallback = false
-            try {
-                var currentUrl = urlStr
-                var redirects = 0
-                var responseCode = 0
-                var responseBody = ""
-                var cfMitigated: String? = null
-                val cookieMgr = CookieManager.getInstance()
-
-                while (redirects < 6) {
-                    val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                        requestMethod = if (method.equals("POST", ignoreCase = true)) "POST" else "GET"
-                        connectTimeout = 12000
-                        readTimeout = 16000
-                        instanceFollowRedirects = false
-                        setRequestProperty("User-Agent", headersMap["User-Agent"]?.takeIf { it.isNotBlank() } ?: defaultBrowserUa)
-                        setRequestProperty(
-                            "Accept",
-                            headersMap["Accept"]?.takeIf { it.isNotBlank() }
-                                ?: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
-                        )
-                        setRequestProperty(
-                            "Accept-Language",
-                            headersMap["Accept-Language"]?.takeIf { it.isNotBlank() } ?: "ar,en-US;q=0.9,en;q=0.8"
-                        )
-                        setRequestProperty("Sec-Fetch-Dest", "document")
-                        setRequestProperty("Sec-Fetch-Mode", "navigate")
-                        setRequestProperty("Sec-Fetch-Site", "none")
-                        val existingCookies = cookieMgr.getCookie(currentUrl)
-                        if (!existingCookies.isNullOrBlank()) {
-                            setRequestProperty("Cookie", existingCookies)
-                        }
-                        headersMap.forEach { (k, v) ->
-                            if (!k.equals("X-Use-WebView", ignoreCase = true) && v.isNotBlank()) {
-                                setRequestProperty(k, v)
-                            }
-                        }
-                        if (requestMethod == "POST" && !bodyStr.isNullOrEmpty()) {
-                            doOutput = true
-                            OutputStreamWriter(outputStream, Charsets.UTF_8).use { it.write(bodyStr) }
-                        }
-                    }
-
-                    try {
-                        responseCode = conn.responseCode
-                        conn.headerFields?.forEach { (key, values) ->
-                            if (key != null && key.equals("Set-Cookie", ignoreCase = true)) {
-                                values?.forEach { c -> cookieMgr.setCookie(currentUrl, c) }
-                            }
-                        }
-
-                        if (responseCode in 300..399) {
-                            val location = conn.getHeaderField("Location")
-                            if (!location.isNullOrBlank()) {
-                                currentUrl = URL(URL(currentUrl), location).toString()
-                                redirects++
-                                continue
-                            }
-                        }
-                        cfMitigated = conn.getHeaderField("cf-mitigated")
-                        val stream = if (responseCode in 200..299) conn.inputStream else conn.errorStream
-                        responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                        break
-                    } finally {
-                        conn.disconnect()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k, "")
+                    when {
+                        k.equals("X-Use-WebView", true) -> useWebView = v == "1" || v.equals("true", true)
+                        k.equals("X-Timeout-Ms", true) -> timeoutMs = v.toIntOrNull()?.coerceIn(2500, 25000) ?: 9000
+                        k.equals("X-Body", true) -> postBody = v
+                        k.equals("X-Return-Cookies", true) -> returnCookies = v == "1" || v.equals("true", true)
+                        else -> customHeaders[k] = v
                     }
                 }
-
-                if (method.equals("GET", ignoreCase = true) &&
-                    isChallengeResponse(responseCode, cfMitigated, responseBody)
-                ) {
-                    needsChallengeFallback = true
-                }
-
-                result.put("ok", responseCode in 200..299)
-                result.put("status", responseCode)
-                result.put("url", currentUrl)
-                result.put("cookies", cookieMgr.getCookie(currentUrl).orEmpty())
-                result.put("body", responseBody)
-                result.put("userAgent", defaultBrowserUa)
-                result.put("needsChallengeFallback", needsChallengeFallback)
-            } catch (e: Exception) {
-                result.put("ok", false)
-                result.put("status", 0)
-                result.put("url", urlStr)
-                result.put("body", "")
-                result.put("userAgent", defaultBrowserUa)
-                result.put("error", e.message ?: "Network error")
             }
-            result
         }
 
-        if (httpRes.optBoolean("needsChallengeFallback", false)) {
-            return fetchViaWebView(urlStr, headersMap, interactiveAllowed = true)
+        // Fast-path: if host was already CF-solved in the last 24h, load silently in Chromium WebView
+        // (inherits Chromium TLS + cf_clearance cookie without triggering a second CF prompt!)
+        if (useWebView || (postBody == null && isHostSolvedToday(urlStr))) {
+            val html = solveInWebView(urlStr, customHeaders, interactiveOnChallenge = true)
+            if (!html.isNullOrBlank()) {
+                val cookies = runCatching { CookieManager.getInstance().getCookie(urlStr).orEmpty() }.getOrDefault("")
+                return@withContext JSONObject().apply {
+                    put("ok", true)
+                    put("status", 200)
+                    put("url", urlStr)
+                    put("body", html)
+                    if (returnCookies) put("cookies", cookies)
+                }
+            } else if (useWebView) {
+                return@withContext JSONObject().apply {
+                    put("ok", false)
+                    put("status", 403)
+                    put("url", urlStr)
+                    put("body", "")
+                }
+            }
         }
-        return httpRes
+
+        var conn: HttpURLConnection? = null
+        try {
+            var currentUrl = urlStr
+            var redirects = 0
+            var responseCode = 0
+            var finalUrl = urlStr
+            var body = ""
+
+            while (redirects <= 5) {
+                val url = URL(currentUrl)
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    if (this is HttpsURLConnection) {
+                        sslSocketFactory = trustAllSslFactory
+                        setHostnameVerifier { _, _ -> true }
+                    }
+                    instanceFollowRedirects = false
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                    useCaches = false
+                    requestMethod = if (postBody != null && redirects == 0) "POST" else "GET"
+
+                    setRequestProperty("User-Agent", DESKTOP_UA)
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    setRequestProperty("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
+
+                    val cmCookies = runCatching { CookieManager.getInstance().getCookie(currentUrl) }.getOrNull()
+                    if (!cmCookies.isNullOrBlank() && !customHeaders.keys.any { it.equals("Cookie", true) }) {
+                        setRequestProperty("Cookie", cmCookies)
+                    }
+
+                    for ((k, v) in customHeaders) {
+                        setRequestProperty(k, v)
+                    }
+
+                    if (postBody != null && redirects == 0) {
+                        doOutput = true
+                        if (!customHeaders.keys.any { it.equals("Content-Type", true) }) {
+                            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                        }
+                        outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(postBody) }
+                    }
+                }
+
+                val setCookies = conn.headerFields["Set-Cookie"] ?: conn.headerFields["set-cookie"]
+                if (!setCookies.isNullOrEmpty()) {
+                    val cm = CookieManager.getInstance()
+                    for (sc in setCookies) {
+                        cm.setCookie(currentUrl, sc)
+                    }
+                }
+
+                responseCode = conn.responseCode
+                finalUrl = conn.url.toString()
+
+                if (responseCode in 301..308 && responseCode != 304) {
+                    val loc = conn.getHeaderField("Location") ?: break
+                    currentUrl = URL(url, loc).toString()
+                    conn.disconnect()
+                    redirects++
+                    continue
+                }
+
+                val stream = if (responseCode in 200..399) conn.inputStream else conn.errorStream
+                body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                break
+            }
+
+            if (postBody == null && isCloudflareChallenge(body, responseCode)) {
+                val solvedHtml = solveInWebView(urlStr, customHeaders, interactiveOnChallenge = true)
+                if (!solvedHtml.isNullOrBlank() && !isCloudflareChallenge(solvedHtml, 200)) {
+                    val cookies = runCatching { CookieManager.getInstance().getCookie(urlStr).orEmpty() }.getOrDefault("")
+                    return@withContext JSONObject().apply {
+                        put("ok", true)
+                        put("status", 200)
+                        put("url", urlStr)
+                        put("body", solvedHtml)
+                        if (returnCookies) put("cookies", cookies)
+                    }
+                }
+            }
+
+            val cookies = runCatching { CookieManager.getInstance().getCookie(finalUrl).orEmpty() }.getOrDefault("")
+            JSONObject().apply {
+                put("ok", responseCode in 200..299)
+                put("status", responseCode)
+                put("url", finalUrl)
+                put("body", body)
+                if (returnCookies) put("cookies", cookies)
+            }
+        } catch (e: Exception) {
+            JSONObject().apply {
+                put("ok", false)
+                put("status", 0)
+                put("url", urlStr)
+                put("body", "")
+                put("error", e.message ?: "Network error")
+            }
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private suspend fun solveInWebView(
+        urlStr: String,
+        headers: Map<String, String>,
+        interactiveOnChallenge: Boolean
+    ): String? = cfMutex.withLock {
+        val resultDeferred = CompletableDeferred<String?>()
+        activeCfDeferred = resultDeferred
+
+        withContext(Dispatchers.Main) {
+            challengeWebView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    lifecycleScope.launch {
+                        // Give CF cookies ~2.7s (6 attempts) to auto-pass silently before ever showing overlay
+                        for (attempt in 0 until 75) {
+                            if (resultDeferred.isCompleted) break
+                            val snapshot = readChallengeDom()
+                            val readyState = snapshot.first
+                            val html = snapshot.second
+                            val isCf = isCloudflareChallenge(html, 200)
+
+                            if (!isCf && html.length > 1500 && (readyState == "complete" || attempt > 4)) {
+                                markHostSolved(urlStr)
+                                hideCfOverlay()
+                                resultDeferred.complete(html)
+                                break
+                            }
+
+                            if (interactiveOnChallenge && isCf && attempt >= 6 && cfOverlay.visibility != View.VISIBLE) {
+                                runOnUiThread {
+                                    cfOverlay.visibility = View.VISIBLE
+                                    virtualCursorView.resetToCenter()
+                                }
+                            }
+                            delay(450)
+                        }
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame == true && !resultDeferred.isCompleted) {
+                        hideCfOverlay()
+                        resultDeferred.complete(null)
+                    }
+                }
+            }
+
+            challengeWebView.loadUrl(urlStr, headers)
+        }
+
+        val resolved = withTimeoutOrNull(42000L) {
+            resultDeferred.await()
+        }
+
+        withContext(Dispatchers.Main) {
+            if (!resultDeferred.isCompleted) resultDeferred.cancel()
+            activeCfDeferred = null
+            hideCfOverlay()
+        }
+        resolved
+    }
+
+    private suspend fun readChallengeDom(): Pair<String, String> = withContext(Dispatchers.Main) {
+        val deferred = CompletableDeferred<Pair<String, String>>()
+        challengeWebView.evaluateJavascript(
+            "(function(){return JSON.stringify({s:document.readyState,h:document.documentElement?document.documentElement.outerHTML:''});})();"
+        ) { raw ->
+            try {
+                val unquoted = JSONObject("{\"v\":$raw}").optString("v", "{}")
+                val parsed = JSONObject(unquoted)
+                deferred.complete(parsed.optString("s", "") to parsed.optString("h", ""))
+            } catch (_: Exception) {
+                deferred.complete("" to "")
+            }
+        }
+        withTimeoutOrNull(2500L) { deferred.await() } ?: ("" to "")
+    }
+
+    private fun dp(v: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            v.toFloat(),
+            resources.displayMetrics
+        ).toInt()
     }
 
     override fun onDestroy() {
-        challengeWebView?.destroy()
-        challengeWebView = null
+        mainHandler.removeCallbacks(okLongPressRunnable)
         super.onDestroy()
     }
 
     inner class TvBridge {
         @JavascriptInterface
-        fun playStream(url: String, title: String) {
-            if (url.isBlank()) return
-            val arr = JSONArray().apply {
-                put(JSONObject().apply {
-                    put("label", "تلقائي")
-                    put("url", url)
-                })
-            }
-            playStreams(arr.toString(), 0, title)
-        }
-
-        @JavascriptInterface
-        fun playStreams(streamsJson: String, startIndex: Int, title: String) {
-            if (streamsJson.isBlank()) return
-            runOnUiThread {
-                val intent = Intent(this@MainActivity, PlayerActivity::class.java).apply {
-                    putExtra(PlayerActivity.EXTRA_STREAMS_JSON, streamsJson)
-                    putExtra(PlayerActivity.EXTRA_START_INDEX, startIndex)
-                    putExtra(PlayerActivity.EXTRA_STREAM_TITLE, title)
-                    putExtra(PlayerActivity.EXTRA_DEFAULT_UA, defaultBrowserUa)
-                }
-                startActivity(intent)
-            }
-        }
-
-        @JavascriptInterface
-        fun fetchUrl(
-            callbackId: String,
-            url: String,
-            method: String,
-            headersJson: String,
-            body: String
-        ) {
+        fun fetchUrl(requestId: String, urlStr: String, headersJson: String?) {
             lifecycleScope.launch {
-                val json = executeHttpRequest(url, method, headersJson, body)
-                val payload = json.toString()
+                val result = executeHttpRequest(urlStr, headersJson.orEmpty())
+                val jsonPayload = result.toString()
                 runOnUiThread {
                     webView.evaluateJavascript(
-                        "if (window.__onNativeHttp) window.__onNativeHttp(${JSONObject.quote(callbackId)}, $payload);",
+                        "if (window.onNativeHttpResult) window.onNativeHttpResult(${JSONObject.quote(requestId)}, $jsonPayload);",
                         null
                     )
                 }
@@ -698,26 +801,55 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun playStream(url: String, title: String) {
+            playStreamWithData(url, title, "", "")
+        }
+
+        @JavascriptInterface
+        fun playStreamWithData(url: String, title: String, headersJson: String?, serversJson: String?) {
+            if (url.isBlank()) return
+            runOnUiThread {
+                val intent = Intent(this@MainActivity, PlayerActivity::class.java).apply {
+                    putExtra(PlayerActivity.EXTRA_STREAM_URL, url)
+                    putExtra(PlayerActivity.EXTRA_STREAM_TITLE, title)
+                    putExtra(PlayerActivity.EXTRA_STREAM_HEADERS, headersJson.orEmpty())
+                    putExtra(PlayerActivity.EXTRA_SERVERS_JSON, serversJson.orEmpty())
+                }
+                startActivity(intent)
+            }
+        }
+
+        @JavascriptInterface
         fun checkUpdates() {
             lifecycleScope.launch {
-                notifyJsStatus("جاري التحقق من التحديثات...")
+                notifyJsStatus("جاري التحقق من التحديثات وتنزيل الملفات...")
                 val result = updateManager.checkAndApplyUpdate(force = true)
                 notifyJsStatus(result.message)
                 if (result.updated) {
-                    reloadEntryPage()
+                    delay(450)
+                    reloadEntryPage(cacheBustVersion = result.version)
                 }
             }
         }
 
         @JavascriptInterface
+        fun applyAvailableUpdate() {
+            checkUpdates()
+        }
+
+        @JavascriptInterface
         fun setThemeMode(mode: String) {
-            runOnUiThread {
-                val isTransparent = mode == "transparent"
-                window.setBackgroundDrawable(
-                    ColorDrawable(if (isTransparent) Color.TRANSPARENT else Color.BLACK)
-                )
-                webView.setBackgroundColor(if (isTransparent) Color.TRANSPARENT else Color.BLACK)
-            }
+            val clean = if (mode == "transparent") "transparent" else "dark"
+            getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_THEME, clean)
+                .apply()
+            applyThemeToWeb(clean)
+        }
+
+        @JavascriptInterface
+        fun getAppVersion(): String {
+            return "v${updateManager.getEffectiveVersion()}.${BuildConfig.VERSION_NAME.substringAfter('.', "0")}"
         }
 
         @JavascriptInterface
@@ -726,41 +858,74 @@ class MainActivity : AppCompatActivity() {
                 finishAndRemoveTask()
             }
         }
-
-        @JavascriptInterface
-        fun getAvailableSourceScripts(): String {
-            val scripts = if (updateManager.hasLocalOta()) {
-                val otaScripts = updateManager.getOtaSourceFiles()
-                if (otaScripts.isNotEmpty()) otaScripts else listBundledAssetSources()
-            } else {
-                listBundledAssetSources()
-            }
-            return JSONArray(scripts).toString()
-        }
-
-        @JavascriptInterface
-        fun getInstalledVersion(): Int {
-            return updateManager.getInstalledVersion()
-        }
-
-        private fun listBundledAssetSources(): List<String> {
-            return try {
-                assets.list("sources")
-                    ?.filter { it.endsWith(".js") }
-                    ?.sorted()
-                    ?.map { "sources/$it" }
-                    ?: emptyList()
-            } catch (_: Exception) {
-                emptyList()
-            }
-        }
     }
 
-    private fun dp(value: Int): Int {
-        return TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
+    private class VirtualCursorView(context: Context) : View(context) {
+        var cursorX = 240f
+            private set
+        var cursorY = 160f
+            private set
+
+        private var pulseRadius = 0f
+
+        private val outerRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FFFFFF")
+            style = Paint.Style.STROKE
+            strokeWidth = 3.5f
+        }
+
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#AA080C12")
+            style = Paint.Style.FILL
+        }
+
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F5B942")
+            style = Paint.Style.FILL
+        }
+
+        private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#88F5B942")
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+
+        fun resetToCenter() {
+            post {
+                cursorX = (width * 0.40f).coerceAtLeast(50f)
+                cursorY = (height * 0.48f).coerceAtLeast(50f)
+                invalidate()
+            }
+        }
+
+        fun moveBy(dx: Float, dy: Float): Boolean {
+            val maxW = (width - 14f).coerceAtLeast(14f)
+            val maxH = (height - 14f).coerceAtLeast(14f)
+            val nextY = cursorY + dy
+            val hitVerticalEdge = nextY < 14f || nextY > maxH
+            cursorX = (cursorX + dx).coerceIn(14f, maxW)
+            cursorY = nextY.coerceIn(14f, maxH)
+            invalidate()
+            return hitVerticalEdge
+        }
+
+        fun triggerClickPulse() {
+            pulseRadius = 24f
+            invalidate()
+            postDelayed({
+                pulseRadius = 0f
+                invalidate()
+            }, 180L)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (pulseRadius > 0f) {
+                canvas.drawCircle(cursorX, cursorY, pulseRadius, pulsePaint)
+            }
+            canvas.drawCircle(cursorX, cursorY, 15f, fillPaint)
+            canvas.drawCircle(cursorX, cursorY, 15f, outerRingPaint)
+            canvas.drawCircle(cursorX, cursorY, 5f, dotPaint)
+        }
     }
 }
