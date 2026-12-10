@@ -84,11 +84,12 @@
         baseUrl
       );
       const rating = U().cleanText(box.querySelector(".labels .label.rating")?.textContent || "");
-      const quality = U().cleanText(box.querySelector(".labels .label.quality")?.textContent || "");
+      const quality = U().extractQuality(box.querySelector(".labels .label.quality")?.textContent || "") || U().cleanText(box.querySelector(".labels .label.quality")?.textContent || "");
       const epHint = U().cleanText(box.querySelector(".labels .label.series")?.textContent || "");
       const tags = Array.from(box.querySelectorAll(".entry-body .badge"))
         .map((b) => U().cleanText(b.textContent))
         .filter(Boolean);
+      const year = U().extractYear(tags.join(" "), title);
 
       const isSeries = /\/(series|shows|episodes?)\//i.test(href) || Boolean(epHint);
       items.push({
@@ -96,6 +97,7 @@
         sourceId: "akwam",
         type: isSeries ? "series" : "movie",
         title,
+        year,
         url: href,
         poster,
         rating: rating ? `${rating} ★` : "",

@@ -11,33 +11,42 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -55,22 +64,28 @@ class MainActivity : AppCompatActivity() {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private const val PREFS_UI = "oemixy_ui_prefs"
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_LAYOUT = "layout_mode"
         private const val PREFS_CF = "oemixy_cf_prefs"
         private const val CF_TTL_MS = 24L * 60L * 60L * 1000L // 24 hours
         private const val LONG_PRESS_MS = 500L
+
+        private const val FASEL_COOKIE_VALUE = "c90b8d327537abd85965b485cc3d77fe545b7dee"
+        private const val FEBBOX_UI_TOKEN =
+            "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3OTY1MDgwODYsIm5iZiI6MTc5NjUwODA4NiwiZXhwIjoxODI3NjEyMTA2LCJkYXRhIjp7InVpZCI6NTYxNzYzLCJ0b2tlbiI6IjY0NzlhNWI2ZmY4NzcxZjU2MTc5Y2M3ODRmODIxYjU0In19.-hseuaePXNENEhZX2EfUwvILeOG6Etf1Tx1uHnppF7k"
     }
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var updateManager: UpdateManager
 
-    // Compact Floating Cloudflare WebView + TV Remote D-Pad Virtual Cursor
+    // Compact Floating Cloudflare WebView + TV Remote D-Pad Virtual Cursor + Auto-Click
     private lateinit var cfOverlay: FrameLayout
     private lateinit var cfHintLabel: TextView
     private lateinit var challengeWebView: WebView
     private lateinit var virtualCursorView: VirtualCursorView
     private val cfMutex = Mutex()
     private var activeCfDeferred: CompletableDeferred<String?>? = null
+    private var activeCfPollJob: Job? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isOkPressed = false
@@ -108,16 +123,18 @@ class MainActivity : AppCompatActivity() {
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
+        seedDefaultSiteCookies(cookieManager)
 
-        val savedTheme = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
-            .getString(KEY_THEME, "dark") ?: "dark"
+        val prefs = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+        val savedTheme = prefs.getString(KEY_THEME, "dark") ?: "dark"
+        val savedLayout = prefs.getString(KEY_LAYOUT, "vertical") ?: "vertical"
 
         rootContainer = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(if (savedTheme == "transparent") Color.TRANSPARENT else Color.parseColor("#05070a"))
+            setBackgroundColor(if (savedTheme == "transparent") Color.TRANSPARENT else Color.parseColor("#020306"))
         }
 
         webView = WebView(this).apply {
@@ -146,23 +163,57 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(TvBridge(), "AndroidBridge")
 
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val reqUrl = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
+                    if (reqUrl.contains("/sources/") && reqUrl.contains(".js")) {
+                        val relPart = reqUrl.substringAfter("/sources/").substringBefore("?")
+                        val cleanRel = "sources/${relPart.trimStart('/')}"
+                        val overrideFile = updateManager.getOverriddenAssetFile(cleanRel)
+                        if (overrideFile != null) {
+                            return runCatching {
+                                WebResourceResponse(
+                                    "application/javascript",
+                                    "UTF-8",
+                                    overrideFile.inputStream()
+                                )
+                            }.getOrNull() ?: super.shouldInterceptRequest(view, request)
+                        }
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    val mode = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
-                        .getString(KEY_THEME, "dark") ?: "dark"
+                    val p = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                    val mode = p.getString(KEY_THEME, "dark") ?: "dark"
+                    val layout = p.getString(KEY_LAYOUT, "vertical") ?: "vertical"
                     applyThemeToWeb(mode)
+                    applyLayoutToWeb(layout)
 
                     if (!initialUpdateChecked) {
                         initialUpdateChecked = true
                         lifecycleScope.launch {
-                            val check = updateManager.checkForUpdateAvailability()
-                            if (check.available) {
+                            val check = updateManager.checkStartupUpdates()
+                            if (check.sourcesUpdatedSilently && check.updatedSourceFiles.isNotEmpty()) {
+                                val arr = JSONArray(check.updatedSourceFiles).toString()
+                                runOnUiThread {
+                                    webView.evaluateJavascript(
+                                        "if (window.onSourcesAutoUpdated) window.onSourcesAutoUpdated(${check.remoteSourcesVersion}, $arr);",
+                                        null
+                                    )
+                                }
+                                notifyJsStatus(check.message)
+                            }
+                            if (check.appUpdateAvailable) {
                                 notifyJsUpdateAvailable(
-                                    check.remoteVersion,
-                                    check.currentVersion,
+                                    check.remoteAppVersion,
+                                    check.currentAppVersion,
                                     check.message
                                 )
-                            } else {
+                            } else if (!check.sourcesUpdatedSilently) {
                                 notifyJsStatus("OEMixy v${updateManager.getEffectiveVersion()}")
                             }
                         }
@@ -199,22 +250,44 @@ class MainActivity : AppCompatActivity() {
         loadEntryPage()
     }
 
+    private fun seedDefaultSiteCookies(cm: CookieManager) {
+        runCatching {
+            val faselDomains = listOf(
+                "https://www.faselhd.cc",
+                "https://faselhd.cc",
+                "https://faselhd.club",
+                "https://www.faselhd.club"
+            )
+            for (dom in faselDomains) {
+                val existing = cm.getCookie(dom).orEmpty()
+                if (!existing.contains("cf_clearance") && !existing.contains(FASEL_COOKIE_VALUE)) {
+                    cm.setCookie(dom, "cf_clearance=$FASEL_COOKIE_VALUE; path=/")
+                }
+                if (!existing.contains("fasel_session=")) {
+                    cm.setCookie(dom, "fasel_session=$FASEL_COOKIE_VALUE; path=/")
+                }
+            }
+            cm.setCookie("https://www.febbox.com", "ui=$FEBBOX_UI_TOKEN; path=/")
+            cm.setCookie("https://febbox.com", "ui=$FEBBOX_UI_TOKEN; path=/")
+            cm.flush()
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupChallengeOverlay(cookieManager: CookieManager) {
         cfOverlay = FrameLayout(this).apply {
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#B804060A"))
+            setBackgroundColor(Color.parseColor("#B8030508"))
             isClickable = true
         }
 
-        // Compact floating centered card for Cloudflare / verification on TV
         val cardWidth = (resources.displayMetrics.widthPixels * 0.56f).toInt().coerceIn(dp(440), dp(680))
         val cardHeight = (resources.displayMetrics.heightPixels * 0.58f).toInt().coerceIn(dp(290), dp(420))
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F50B0F16"))
+                setColor(Color.parseColor("#F5080B10"))
                 cornerRadius = dp(12).toFloat()
                 setStroke(dp(1), Color.parseColor("#F5B942"))
             }
@@ -223,11 +296,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         cfHintLabel = TextView(this).apply {
-            text = "التحقق الأمني • حرّك المؤشر بالأسهم واضغط OK للتأكيد • BACK للإلغاء"
+            text = "التحقق الأمني التلقائي • جاري التخطي أو حرّك المؤشر واضغط OK"
             setTextColor(Color.parseColor("#F5B942"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#FF121822"))
+            setBackgroundColor(Color.parseColor("#FF0F141D"))
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
 
@@ -240,7 +313,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         challengeWebView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#0D1219"))
+            setBackgroundColor(Color.parseColor("#0A0E14"))
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -276,28 +349,46 @@ class MainActivity : AppCompatActivity() {
 
     private fun rootHostKey(urlStr: String): String {
         return runCatching {
+            val host = URL(urlStr).host.lowercase().removePrefix("www.")
+            val parts = host.split(".")
+            if (parts.size >= 2) "${parts[parts.size - 2]}.${parts[parts.size - 1]}" else host
+        }.getOrDefault("")
+    }
+
+    private fun exactHostKey(urlStr: String): String {
+        return runCatching {
             URL(urlStr).host.lowercase().removePrefix("www.")
         }.getOrDefault("")
     }
 
     private fun markHostSolved(urlStr: String) {
-        val host = rootHostKey(urlStr)
-        if (host.isBlank()) return
-        getSharedPreferences(PREFS_CF, Context.MODE_PRIVATE)
-            .edit()
-            .putLong("cf_solved_$host", System.currentTimeMillis())
-            .apply()
+        val root = rootHostKey(urlStr)
+        val exact = exactHostKey(urlStr)
+        val now = System.currentTimeMillis()
+        val editor = getSharedPreferences(PREFS_CF, Context.MODE_PRIVATE).edit()
+        if (root.isNotBlank()) editor.putLong("cf_solved_$root", now)
+        if (exact.isNotBlank()) editor.putLong("cf_solved_$exact", now)
+        editor.apply()
         runCatching { CookieManager.getInstance().flush() }
     }
 
+    private fun clearHostSolved(urlStr: String) {
+        val root = rootHostKey(urlStr)
+        val exact = exactHostKey(urlStr)
+        val editor = getSharedPreferences(PREFS_CF, Context.MODE_PRIVATE).edit()
+        if (root.isNotBlank()) editor.remove("cf_solved_$root")
+        if (exact.isNotBlank()) editor.remove("cf_solved_$exact")
+        editor.apply()
+    }
+
     private fun isHostSolvedToday(urlStr: String): Boolean {
-        val host = rootHostKey(urlStr)
-        if (host.isBlank()) return false
-        val ts = getSharedPreferences(PREFS_CF, Context.MODE_PRIVATE)
-            .getLong("cf_solved_$host", 0L)
-        if (System.currentTimeMillis() - ts > CF_TTL_MS) return false
-        val cookies = runCatching { CookieManager.getInstance().getCookie(urlStr).orEmpty() }.getOrDefault("")
-        return cookies.contains("cf_clearance")
+        val prefs = getSharedPreferences(PREFS_CF, Context.MODE_PRIVATE)
+        val root = rootHostKey(urlStr)
+        val exact = exactHostKey(urlStr)
+        val tsRoot = if (root.isNotBlank()) prefs.getLong("cf_solved_$root", 0L) else 0L
+        val tsExact = if (exact.isNotBlank()) prefs.getLong("cf_solved_$exact", 0L) else 0L
+        val latest = maxOf(tsRoot, tsExact)
+        return latest > 0L && (System.currentTimeMillis() - latest <= CF_TTL_MS)
     }
 
     private fun loadEntryPage(cacheBustVersion: Int? = null) {
@@ -324,10 +415,20 @@ class MainActivity : AppCompatActivity() {
     private fun applyThemeToWeb(mode: String) {
         val isTrans = mode == "transparent"
         runOnUiThread {
-            rootContainer.setBackgroundColor(if (isTrans) Color.TRANSPARENT else Color.parseColor("#05070a"))
+            rootContainer.setBackgroundColor(if (isTrans) Color.TRANSPARENT else Color.parseColor("#020306"))
             webView.setBackgroundColor(Color.TRANSPARENT)
             webView.evaluateJavascript(
                 "if (window.onAndroidTheme) window.onAndroidTheme('${if (isTrans) "transparent" else "dark"}');",
+                null
+            )
+        }
+    }
+
+    private fun applyLayoutToWeb(layout: String) {
+        val clean = if (layout == "horizontal") "horizontal" else "vertical"
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "if (window.onAndroidLayout) window.onAndroidLayout('$clean');",
                 null
             )
         }
@@ -460,6 +561,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleBackAction() {
         if (cfOverlay.visibility == View.VISIBLE) {
+            activeCfPollJob?.cancel()
             hideCfOverlay()
             activeCfDeferred?.complete(null)
             activeCfDeferred = null
@@ -530,6 +632,58 @@ class MainActivity : AppCompatActivity() {
         upEvent.recycle()
     }
 
+    private fun tryAutoTapTurnstile() {
+        val findBoxJs = """
+            (function() {
+                var vw = window.innerWidth || 1;
+                var vh = window.innerHeight || 1;
+                var candidates = document.querySelectorAll(
+                    'iframe[src*="challenges.cloudflare.com"], iframe[title*="Cloudflare"], #challenge-stage iframe, .cf-turnstile iframe, input[type="checkbox"]'
+                );
+                for (var i = 0; i < candidates.length; i++) {
+                    var r = candidates[i].getBoundingClientRect();
+                    if (r && r.width > 12 && r.height > 12) {
+                        return JSON.stringify({
+                            rx: (r.left + Math.min(34, r.width * 0.18)) / vw,
+                            ry: (r.top + r.height * 0.5) / vh
+                        });
+                    }
+                }
+                var stage = document.querySelector('#challenge-stage, .main-content');
+                if (stage) {
+                    var sr = stage.getBoundingClientRect();
+                    if (sr && sr.width > 40 && sr.height > 40) {
+                        return JSON.stringify({
+                            rx: (sr.left + sr.width * 0.22) / vw,
+                            ry: (sr.top + sr.height * 0.45) / vh
+                        });
+                    }
+                }
+                return "";
+            })();
+        """.trimIndent()
+
+        runOnUiThread {
+            challengeWebView.evaluateJavascript(findBoxJs) { raw ->
+                try {
+                    val unquoted = JSONObject("{\"v\":$raw}").optString("v", "")
+                    if (unquoted.isBlank()) return@evaluateJavascript
+                    val coords = JSONObject(unquoted)
+                    val rx = coords.optDouble("rx", 0.35).toFloat().coerceIn(0.05f, 0.95f)
+                    val ry = coords.optDouble("ry", 0.45).toFloat().coerceIn(0.05f, 0.95f)
+                    val w = challengeWebView.width.toFloat()
+                    val h = challengeWebView.height.toFloat()
+                    if (w > 40f && h > 40f) {
+                        val tx = w * rx
+                        val ty = h * ry
+                        virtualCursorView.setCursorPosition(tx, ty)
+                        simulateWebTouchClick(tx, ty)
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
     private fun hideCfOverlay() {
         runOnUiThread {
             cfOverlay.visibility = View.GONE
@@ -545,8 +699,11 @@ class MainActivity : AppCompatActivity() {
             lower.contains("challenges.cloudflare.com") ||
             lower.contains("challenge-platform") ||
             lower.contains("<title>just a moment...</title>") ||
+            lower.contains("<title>attention required! | cloudflare</title>") ||
+            lower.contains("verify you are human") ||
+            lower.contains("checking your browser") ||
             lower.contains("ستوب! المخرج عايز كدة")
-        return hasCfMarker && (status == 403 || status == 503 || html.length < 180000)
+        return hasCfMarker && (status == 403 || status == 503 || html.length < 220000)
     }
 
     private suspend fun executeHttpRequest(
@@ -555,7 +712,7 @@ class MainActivity : AppCompatActivity() {
     ): JSONObject = withContext(Dispatchers.IO) {
         val customHeaders = mutableMapOf<String, String>()
         var useWebView = false
-        var timeoutMs = 9000
+        var timeoutMs = 9500
         var postBody: String? = null
         var returnCookies = false
 
@@ -568,7 +725,7 @@ class MainActivity : AppCompatActivity() {
                     val v = obj.optString(k, "")
                     when {
                         k.equals("X-Use-WebView", true) -> useWebView = v == "1" || v.equals("true", true)
-                        k.equals("X-Timeout-Ms", true) -> timeoutMs = v.toIntOrNull()?.coerceIn(2500, 25000) ?: 9000
+                        k.equals("X-Timeout-Ms", true) -> timeoutMs = v.toIntOrNull()?.coerceIn(2500, 28000) ?: 9500
                         k.equals("X-Body", true) -> postBody = v
                         k.equals("X-Return-Cookies", true) -> returnCookies = v == "1" || v.equals("true", true)
                         else -> customHeaders[k] = v
@@ -577,8 +734,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Fast-path: if host was already CF-solved in the last 24h, load silently in Chromium WebView
-        // (inherits Chromium TLS + cf_clearance cookie without triggering a second CF prompt!)
+        // Fast-path: if host was solved in last 24h OR caller explicitly asked for WebView,
+        // load via Chromium WebView so Cloudflare/WAF sees consistent TLS fingerprint + cookies
         if (useWebView || (postBody == null && isHostSolvedToday(urlStr))) {
             val html = solveInWebView(urlStr, customHeaders, interactiveOnChallenge = true)
             if (!html.isNullOrBlank()) {
@@ -668,6 +825,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             if (postBody == null && isCloudflareChallenge(body, responseCode)) {
+                clearHostSolved(urlStr)
                 val solvedHtml = solveInWebView(urlStr, customHeaders, interactiveOnChallenge = true)
                 if (!solvedHtml.isNullOrBlank() && !isCloudflareChallenge(solvedHtml, 200)) {
                     val cookies = runCatching { CookieManager.getInstance().getCookie(urlStr).orEmpty() }.getOrDefault("")
@@ -711,32 +869,44 @@ class MainActivity : AppCompatActivity() {
         activeCfDeferred = resultDeferred
 
         withContext(Dispatchers.Main) {
+            activeCfPollJob?.cancel()
             challengeWebView.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    lifecycleScope.launch {
-                        // Give CF cookies ~2.7s (6 attempts) to auto-pass silently before ever showing overlay
-                        for (attempt in 0 until 75) {
+                    val loadedUrl = url ?: urlStr
+                    if (loadedUrl == "about:blank") return
+
+                    // Cancel any prior redirect poller so there's zero duplicate race condition
+                    activeCfPollJob?.cancel()
+                    activeCfPollJob = lifecycleScope.launch {
+                        delay(350)
+                        for (attempt in 0 until 80) {
                             if (resultDeferred.isCompleted) break
                             val snapshot = readChallengeDom()
                             val readyState = snapshot.first
                             val html = snapshot.second
                             val isCf = isCloudflareChallenge(html, 200)
 
-                            if (!isCf && html.length > 1500 && (readyState == "complete" || attempt > 4)) {
+                            if (!isCf && html.length > 1500 && (readyState == "complete" || attempt > 3)) {
                                 markHostSolved(urlStr)
+                                markHostSolved(loadedUrl)
+                                delay(120)
                                 hideCfOverlay()
                                 resultDeferred.complete(html)
                                 break
                             }
 
-                            if (interactiveOnChallenge && isCf && attempt >= 6 && cfOverlay.visibility != View.VISIBLE) {
+                            if (isCf && (attempt == 3 || attempt == 7 || attempt == 12)) {
+                                tryAutoTapTurnstile()
+                            }
+
+                            if (interactiveOnChallenge && isCf && attempt >= 9 && cfOverlay.visibility != View.VISIBLE) {
                                 runOnUiThread {
                                     cfOverlay.visibility = View.VISIBLE
                                     virtualCursorView.resetToCenter()
                                 }
                             }
-                            delay(450)
+                            delay(420)
                         }
                     }
                 }
@@ -757,14 +927,17 @@ class MainActivity : AppCompatActivity() {
             challengeWebView.loadUrl(urlStr, headers)
         }
 
-        val resolved = withTimeoutOrNull(42000L) {
+        val resolved = withTimeoutOrNull(44000L) {
             resultDeferred.await()
         }
 
         withContext(Dispatchers.Main) {
+            activeCfPollJob?.cancel()
+            activeCfPollJob = null
             if (!resultDeferred.isCompleted) resultDeferred.cancel()
             activeCfDeferred = null
             hideCfOverlay()
+            challengeWebView.loadUrl("about:blank")
         }
         resolved
     }
@@ -795,6 +968,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(okLongPressRunnable)
+        activeCfPollJob?.cancel()
         super.onDestroy()
     }
 
@@ -814,12 +988,111 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setSiteCookie(urlStr: String, cookieStr: String) {
+            if (urlStr.isBlank() || cookieStr.isBlank()) return
+            runCatching {
+                val cm = CookieManager.getInstance()
+                for (part in cookieStr.split(";")) {
+                    val trimmed = part.trim()
+                    if (trimmed.contains("=")) {
+                        cm.setCookie(urlStr, "$trimmed; path=/")
+                    }
+                }
+                cm.flush()
+            }
+        }
+
+        @JavascriptInterface
+        fun openTvSearchInput(title: String?, prefill: String?) {
+            runOnUiThread {
+                val edit = EditText(this@MainActivity).apply {
+                    setText(prefill.orEmpty())
+                    setSelection(text.length)
+                    hint = "اكتب اسم الفيلم أو المسلسل..."
+                    setHintTextColor(Color.parseColor("#8A99AD"))
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    isSingleLine = true
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    imeOptions = EditorInfo.IME_ACTION_SEARCH
+                    setBackgroundColor(Color.parseColor("#FF101520"))
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                }
+
+                val wrap = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(18), dp(10), dp(18), dp(6))
+                    addView(edit)
+                }
+
+                val dialog = AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(title?.takeIf { it.isNotBlank() } ?: "بحث")
+                    .setView(wrap)
+                    .setPositiveButton("بحث الآن") { d, _ ->
+                        val q = edit.text?.toString().orEmpty().trim()
+                        d.dismiss()
+                        submitNativeSearch(q)
+                    }
+                    .setNegativeButton("إلغاء") { d, _ ->
+                        d.dismiss()
+                        webView.requestFocus()
+                    }
+                    .create()
+
+                edit.setOnEditorActionListener { _, actionId, event ->
+                    val isEnter = event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+                    if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE || isEnter) {
+                        val q = edit.text?.toString().orEmpty().trim()
+                        dialog.dismiss()
+                        submitNativeSearch(q)
+                        true
+                    } else {
+                        false
+                    }
+                }
+
+                dialog.setOnShowListener {
+                    edit.requestFocus()
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    edit.postDelayed({
+                        imm?.showSoftInput(edit, InputMethodManager.SHOW_IMPLICIT)
+                    }, 120L)
+                }
+                dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                dialog.show()
+            }
+        }
+
+        private fun submitNativeSearch(query: String) {
+            val quoted = JSONObject.quote(query)
+            runOnUiThread {
+                webView.requestFocus()
+                webView.evaluateJavascript(
+                    "if (window.onTvSearchSubmitted) window.onTvSearchSubmitted($quoted);",
+                    null
+                )
+            }
+        }
+
+        @JavascriptInterface
         fun playStream(url: String, title: String) {
-            playStreamWithData(url, title, "", "")
+            playStreamWithDetails(url, title, "", "", "", "")
         }
 
         @JavascriptInterface
         fun playStreamWithData(url: String, title: String, headersJson: String?, serversJson: String?) {
+            playStreamWithDetails(url, title, headersJson, serversJson, "", "")
+        }
+
+        @JavascriptInterface
+        fun playStreamWithDetails(
+            url: String,
+            title: String,
+            headersJson: String?,
+            serversJson: String?,
+            mediaTitle: String?,
+            subtitlesJson: String?
+        ) {
             if (url.isBlank()) return
             runOnUiThread {
                 val intent = Intent(this@MainActivity, PlayerActivity::class.java).apply {
@@ -827,8 +1100,33 @@ class MainActivity : AppCompatActivity() {
                     putExtra(PlayerActivity.EXTRA_STREAM_TITLE, title)
                     putExtra(PlayerActivity.EXTRA_STREAM_HEADERS, headersJson.orEmpty())
                     putExtra(PlayerActivity.EXTRA_SERVERS_JSON, serversJson.orEmpty())
+                    putExtra(PlayerActivity.EXTRA_MEDIA_TITLE, mediaTitle.orEmpty())
+                    putExtra(PlayerActivity.EXTRA_SUBTITLES_JSON, subtitlesJson.orEmpty())
                 }
                 startActivity(intent)
+            }
+        }
+
+        @JavascriptInterface
+        fun playExternal(url: String, title: String, headersJson: String?) {
+            if (url.isBlank()) return
+            val hdrs = mutableMapOf<String, String>()
+            if (!headersJson.isNullOrBlank()) {
+                runCatching {
+                    val obj = JSONObject(headersJson)
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = obj.optString(k, "")
+                        if (v.isNotBlank()) hdrs[k] = v
+                    }
+                }
+            }
+            runOnUiThread {
+                val ok = PlayerActivity.launchExternalPlayer(this@MainActivity, url, title, hdrs)
+                if (!ok) {
+                    notifyJsStatus("لا يوجد مشغل فيديو خارجي مثبت (مثل VLC أو MX Player)")
+                }
             }
         }
 
@@ -858,6 +1156,16 @@ class MainActivity : AppCompatActivity() {
                 .putString(KEY_THEME, clean)
                 .apply()
             applyThemeToWeb(clean)
+        }
+
+        @JavascriptInterface
+        fun setLayoutMode(mode: String) {
+            val clean = if (mode == "horizontal") "horizontal" else "vertical"
+            getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LAYOUT, clean)
+                .apply()
+            applyLayoutToWeb(clean)
         }
 
         @JavascriptInterface
@@ -905,10 +1213,18 @@ class MainActivity : AppCompatActivity() {
 
         fun resetToCenter() {
             post {
-                cursorX = (width * 0.40f).coerceAtLeast(50f)
-                cursorY = (height * 0.48f).coerceAtLeast(50f)
+                cursorX = (width * 0.38f).coerceAtLeast(50f)
+                cursorY = (height * 0.46f).coerceAtLeast(50f)
                 invalidate()
             }
+        }
+
+        fun setCursorPosition(x: Float, y: Float) {
+            val maxW = (width - 14f).coerceAtLeast(14f)
+            val maxH = (height - 14f).coerceAtLeast(14f)
+            cursorX = x.coerceIn(14f, maxW)
+            cursorY = y.coerceIn(14f, maxH)
+            invalidate()
         }
 
         fun moveBy(dx: Float, dy: Float): Boolean {

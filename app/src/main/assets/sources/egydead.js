@@ -2,31 +2,42 @@
   const HOSTS = [
     "https://tv11.egydead.live/h2",
     "https://tv11.egydead.live",
-    "https://egydead.media"
+    "https://egydead.live"
   ];
 
+  const HOST_CACHE_KEY = "oemixy_egydead_host_v2";
+  const SEC_CACHE_KEY = "oemixy_egydead_secs_v2";
   const LOGO_SVG = `<svg viewBox="0 0 64 64" width="38" height="38"><rect width="64" height="64" rx="12" fill="#131922"/><path d="M18 18h28v28H18z" fill="none" stroke="#ff3d71" stroke-width="3.5"/><path d="M24 26h16M24 32h12M24 38h16" stroke="#ff3d71" stroke-width="3.5" stroke-linecap="round"/></svg>`;
 
   const DEFAULT_SECTIONS = [
-    { id: "home", title: "أحدث الإضافات", path: "/" },
-    { id: "movies", title: "أحدث الأفلام", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a/" },
-    { id: "movies-ar", title: "أفلام عربية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%b9%d8%b1%d8%a8%d9%8a/" },
-    { id: "movies-in", title: "أفلام هندية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d9%87%d9%86%d8%af%d9%8a%d8%a9/" },
-    { id: "movies-as", title: "أفلام آسيوية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%b3%d9%8a%d9%88%d9%8a%d8%a9/" },
-    { id: "movies-tr", title: "أفلام تركية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%aa%d8%b1%d9%83%d9%8a%d8%a9/" },
-    { id: "movies-anime", title: "أفلام كرتون وأنمي", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d9%83%d8%b1%d8%aa%d9%88%d9%86/" },
-    { id: "series-en", title: "مسلسلات أجنبية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a/" },
-    { id: "series-ar", title: "مسلسلات عربية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%b9%d8%b1%d8%a8%d9%8a/" },
-    { id: "series-tr", title: "مسلسلات تركية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%aa%d8%b1%d9%83%d9%8a%d8%a9/" },
-    { id: "series-as", title: "مسلسلات آسيوية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%a7%d8%b3%d9%8a%d9%88%d9%8a%d8%a9/" },
+    { id: "home", title: "الرئيسية • أحدث الإضافات", path: "/" },
+    { id: "movies-foreign", title: "أفلام أجنبية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a/" },
+    { id: "movies-arab", title: "أفلام عربية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%b9%d8%b1%d8%a8%d9%8a/" },
+    { id: "movies-hindi", title: "أفلام هندية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d9%87%d9%86%d8%af%d9%8a%d8%a9/" },
+    { id: "movies-asian", title: "أفلام آسيوية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%a7%d8%b3%d9%8a%d9%88%d9%8a%d8%a9/" },
+    { id: "movies-turkish", title: "أفلام تركية", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d8%aa%d8%b1%d9%83%d9%8a%d8%a9/" },
+    { id: "movies-anime", title: "أفلام أنمي وكرتون", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d9%83%d8%b1%d8%aa%d9%88%d9%86/" },
+    { id: "movies-dubbed", title: "أفلام مدبلجة", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d9%85%d8%af%d8%a8%d9%84%d8%ac%d8%a9/" },
+    { id: "series-foreign", title: "مسلسلات أجنبية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%a7%d8%ac%d9%86%d8%a8%d9%8a/" },
+    { id: "series-arab", title: "مسلسلات عربية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%b9%d8%b1%d8%a8%d9%8a/" },
+    { id: "series-turkish", title: "مسلسلات تركية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%aa%d8%b1%d9%83%d9%8a%d8%a9/" },
+    { id: "series-asian", title: "مسلسلات آسيوية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%a7%d8%b3%d9%8a%d9%88%d9%8a%d8%a9/" },
     { id: "series-anime", title: "مسلسلات أنمي", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%a7%d9%86%d9%85%d9%8a/" },
     { id: "episodes", title: "أحدث الحلقات", path: "/episode/" },
+    { id: "series-archive", title: "جميع المسلسلات", path: "/serie/" },
     { id: "ramadan", title: "مسلسلات رمضان", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%b1%d9%85%d8%b6%d8%a7%d9%86/" },
-    { id: "wwe", title: "عروض مصارعة", path: "/category/%d9%85%d8%b5%d8%a7%d8%b1%d8%b9%d8%a9/" }
+    { id: "wwe", title: "مصارعة حرة", path: "/category/%d9%85%d8%b5%d8%a7%d8%b1%d8%b9%d8%a9/" },
+    { id: "shows", title: "برامج تلفزيونية", path: "/category/%d8%a8%d8%b1%d8%a7%d9%85%d8%ac-%d8%aa%d9%84%d9%81%d8%b2%d9%8a%d9%88%d9%86%d9%8a%d8%a9/" }
   ];
 
   const U = () => window.StreamixyUtils;
-  let activeBase = HOSTS[0];
+  let activeBase = (() => {
+    try {
+      return localStorage.getItem(HOST_CACHE_KEY) || HOSTS[0];
+    } catch (_) {
+      return HOSTS[0];
+    }
+  })();
   let cachedSections = null;
 
   function buildEgyUrl(pathOrUrl, base = activeBase) {
@@ -36,7 +47,7 @@
     return cleanPath ? `${cleanBase}/${cleanPath}` : `${cleanBase}/`;
   }
 
-  async function fetchEd(pathOrUrl, { method = "GET", body = null, headers = {}, forceWebView = false, timeoutMs = 12000 } = {}) {
+  async function fetchEd(pathOrUrl, { method = "GET", body = null, headers = {}, forceWebView = false, timeoutMs = 13000 } = {}) {
     const http = window.StreamixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const bases = isAbs ? [new URL(pathOrUrl).origin] : [activeBase, ...HOSTS.filter((h) => h !== activeBase)];
@@ -53,19 +64,25 @@
           headers: { Referer: `${base}/`, ...headers }
         });
         const html = res?.body || "";
-        const isCf = /cf-chl|just a moment|challenges\.cloudflare/i.test(html);
+        const isCf = /cf-chl|just a moment|challenges\.cloudflare|attention required/i.test(html);
         if (res && res.ok && !isCf && html.length > 900) {
-          if (!isAbs) activeBase = base;
+          if (!isAbs) {
+            activeBase = base;
+            try { localStorage.setItem(HOST_CACHE_KEY, activeBase); } catch (_) {}
+          }
           return { html, baseUrl: base, url: res.url || target };
         }
         if (!forceWebView && method === "GET" && (res?.status === 403 || res?.status === 503 || isCf)) {
           const wv = await http.request(target, {
             useWebView: true,
-            timeoutMs: 18000,
+            timeoutMs: 24000,
             headers: { Referer: `${base}/` }
           });
-          if (wv && wv.ok && wv.body && wv.body.length > 900) {
-            if (!isAbs) activeBase = base;
+          if (wv && wv.ok && wv.body && wv.body.length > 900 && !/just a moment|cf-chl/i.test(wv.body)) {
+            if (!isAbs) {
+              activeBase = base;
+              try { localStorage.setItem(HOST_CACHE_KEY, activeBase); } catch (_) {}
+            }
             return { html: wv.body, baseUrl: base, url: wv.url || target };
           }
         }
@@ -77,7 +94,7 @@
   }
 
   function parseCards(doc, baseUrl) {
-    const cards = doc.querySelectorAll(".movieItem, li.movieItem, div.Block--Item, article.MovieBlock, .blockItem");
+    const cards = doc.querySelectorAll(".movieItem, li.movieItem, div.Block--Item, article.MovieBlock, .blockItem, .posts-list li");
     const items = [];
     const seen = new Set();
 
@@ -96,6 +113,7 @@
       );
       if (!title) continue;
 
+      const year = U().extractYear(title, card.textContent || "");
       const poster = U().cleanPoster(
         img?.getAttribute("data-src") || img?.getAttribute("data-lazy-src") || img?.getAttribute("src"),
         baseUrl
@@ -108,6 +126,7 @@
         sourceId: "egydead",
         type: isSeries ? "series" : "movie",
         title,
+        year,
         url: href,
         poster,
         rating: "",
@@ -124,25 +143,28 @@
     const seen = new Set();
     const pushSec = (title, href) => {
       const t = U().cleanText(title);
-      if (!t || t.length > 44 || !href || href.startsWith("#")) return;
+      if (!t || t.length > 44 || !href || href.startsWith("#") || href.startsWith("javascript")) return;
       let rel = href;
       try {
         const u = new URL(href, activeBase);
         rel = u.pathname + u.search;
         if (rel.startsWith("/h2/")) rel = rel.slice(3);
       } catch (_) {}
-      if (/login|register|contact|dmca/i.test(rel)) return;
-      const key = rel.toLowerCase();
+      if (/login|register|contact|dmca|privacy|sitemap/i.test(rel)) return;
+      const key = rel.replace(/\/$/, "").toLowerCase() || "/";
       if (seen.has(key)) return;
       seen.add(key);
       out.push({ id: key, title: t, path: rel });
     };
 
-    for (const def of DEFAULT_SECTIONS) pushSec(def.title, def.path);
-    for (const a of doc.querySelectorAll("nav a[href], .Menu a[href], .main-menu a[href], .sub-menu a[href]")) {
+    // Prefer live header navigation from EgyDead first so slugs match 100%, then fallback defaults
+    for (const a of doc.querySelectorAll("header nav a[href], .Menu a[href], .main-menu a[href], .sub-menu a[href], nav a[href]")) {
       const href = a.getAttribute("href") || "";
-      if (/\/(category|episode|movies|series|season)/i.test(href)) pushSec(a.textContent, href);
+      if (/\/(category|episode|movies|series|season|serie|type|channel)/i.test(href)) {
+        pushSec(a.textContent, href);
+      }
     }
+    for (const def of DEFAULT_SECTIONS) pushSec(def.title, def.path);
     return out;
   }
 
@@ -152,13 +174,24 @@
     name: "إيجي ديد • EgyDead",
     shortName: "إيجي ديد",
     logo: LOGO_SVG,
-    desc: "أفلام ومسلسلات وأنمي ومصارعة عبر إيجي ديد مع تخطي الحماية بالريموت.",
+    desc: "أفلام ومسلسلات وأنمي ومصارعة • HD",
 
     async getSections() {
-      if (cachedSections && cachedSections.length > 10) return cachedSections;
+      if (cachedSections && cachedSections.length > 12) return cachedSections;
+      try {
+        const stored = JSON.parse(localStorage.getItem(SEC_CACHE_KEY) || "null");
+        if (stored && Array.isArray(stored.sections) && stored.sections.length > 10 && Date.now() - stored.ts < 6 * 3600 * 1000) {
+          cachedSections = stored.sections;
+          return cachedSections;
+        }
+      } catch (_) {}
+
       try {
         const res = await fetchEd("/");
         cachedSections = mergeSections(U().parseHtml(res.html));
+        try {
+          localStorage.setItem(SEC_CACHE_KEY, JSON.stringify({ sections: cachedSections, ts: Date.now() }));
+        } catch (_) {}
         return cachedSections;
       } catch (_) {
         return DEFAULT_SECTIONS;
@@ -185,6 +218,7 @@
       const doc = U().parseHtml(res.html);
 
       const title = U().cleanText(doc.querySelector(".singleTitle h1, h1.Title, h1")?.textContent || item?.title || "");
+      const year = item?.year || U().extractYear(title, doc.body?.textContent || "");
       const poster = U().cleanPoster(
         doc.querySelector(".single-thumbnail img, .poster img, .Poster img")?.getAttribute("data-src") ||
         doc.querySelector(".single-thumbnail img, .poster img, .Poster img")?.getAttribute("src") ||
@@ -209,7 +243,8 @@
           title: prefix ? `${prefix} • ${rawT}` : (rawT || `الحلقة ${episodes.length + 1}`),
           url: epUrl,
           poster,
-          story
+          story,
+          year
         });
       };
 
@@ -231,7 +266,8 @@
               title: `${sName} • ${U().cleanText(a.textContent) || `حلقة ${idx + 1}`}`,
               url: U().absUrl(a.getAttribute("href") || "", sRes.baseUrl),
               poster,
-              story
+              story,
+              year
             }));
           } catch (_) {
             return [];
@@ -243,25 +279,24 @@
         }
       }
 
-      return { ...item, title: title || item?.title, poster, story: story || "لا تتوفر قصة إضافية.", episodes };
+      return { ...item, title: title || item?.title, year, poster, story: story || "لا تتوفر قصة إضافية.", episodes };
     },
 
     async getStreams(item) {
       const targetUrl = typeof item === "string" ? item : item?.url;
       if (!targetUrl) return [];
 
-      // Try both View=1 POST (which unlocks EgyDead serversList) and GET detail page
       const [postSettled, getSettled] = await Promise.allSettled([
         fetchEd(targetUrl, {
           method: "POST",
           body: "View=1",
-          timeoutMs: 9000,
+          timeoutMs: 10000,
           headers: {
             "Content-Type": "application/x-www-form-urlencoded",
             Referer: targetUrl
           }
         }),
-        fetchEd(targetUrl, { timeoutMs: 9500 })
+        fetchEd(targetUrl, { forceWebView: true, timeoutMs: 13000 })
       ]);
 
       const tasks = [];
@@ -276,11 +311,12 @@
           if (!u || seenEmbed.has(u) || u.includes("javascript:")) continue;
           seenEmbed.add(u);
           const label = U().cleanText(el.textContent || "") || "سيرفر إيجي ديد";
+          const q = U().extractQuality(label) || "HD";
           tasks.push(
             U().withTimeout(
-              U().resolveEmbedUrl(u, targetUrl, label, "HD"),
+              U().resolveEmbedUrl(u, targetUrl, label, q),
               6500,
-              [{ server: label, url: u, quality: "HD", headers: { Referer: targetUrl } }]
+              [{ server: label, url: u, quality: q, headers: { Referer: targetUrl } }]
             )
           );
         }
@@ -303,11 +339,12 @@
           if (!u || seenEmbed.has(u)) continue;
           seenEmbed.add(u);
           const label = U().cleanText(dl.textContent || "") || "رابط تحميل";
+          const q = U().extractQuality(label) || "تحميل";
           tasks.push(
             U().withTimeout(
-              U().resolveEmbedUrl(u, targetUrl, `تحميل • ${label}`, "تحميل"),
+              U().resolveEmbedUrl(u, targetUrl, `تحميل • ${label}`, q),
               6000,
-              [{ server: `تحميل • ${label}`, url: u, quality: "تحميل", isDownload: true, headers: { Referer: targetUrl } }]
+              [{ server: `تحميل • ${label}`, url: u, quality: q, isDownload: true, headers: { Referer: targetUrl } }]
             )
           );
         }

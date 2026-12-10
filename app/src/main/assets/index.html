@@ -12,19 +12,18 @@
     }
 
     :root {
-      --bg-main: #05070a;
-      --bg-panel: rgba(13, 16, 22, 0.94);
-      --bg-subcard: rgba(18, 22, 30, 0.90);
-      --bg-row: rgba(16, 20, 27, 0.92);
+      --bg-main: #000000;
+      --bg-panel: #05070b;
+      --bg-subcard: #090c12;
+      --bg-row: #080b10;
       --bg-row-focus: rgba(245, 185, 66, 0.16);
-      --bg-btn: rgba(20, 25, 34, 0.92);
+      --bg-btn: rgba(14, 18, 26, 0.78);
       --border-subtle: rgba(255, 255, 255, 0.10);
-      --border-strong: rgba(255, 255, 255, 0.18);
+      --border-strong: rgba(255, 255, 255, 0.22);
       --text-main: #ffffff;
       --text-dim: #b4c0cf;
       --accent: #f5b942;
       --crimson: #e63946;
-      --blur-amount: 0px;
     }
 
     html, body {
@@ -36,35 +35,29 @@
       overflow: hidden;
       user-select: none;
       -webkit-font-smoothing: antialiased;
-      text-rendering: optimizeLegibility;
+      text-rendering: optimizeSpeed;
     }
 
+    /* Ultra-Transparent Theme (zero backdrop-filter blur lag!) */
     body.theme-transparent {
-      --bg-main: rgba(6, 9, 14, 0.24);
-      --bg-panel: rgba(22, 27, 36, 0.34);
-      --bg-subcard: rgba(34, 41, 54, 0.38);
-      --bg-row: rgba(26, 32, 43, 0.34);
-      --bg-row-focus: rgba(212, 158, 56, 0.30);
-      --bg-btn: rgba(30, 36, 48, 0.44);
-      --border-subtle: rgba(255, 255, 255, 0.15);
-      --border-strong: rgba(255, 255, 255, 0.24);
-      --text-dim: #d6e0ec;
-      --blur-amount: 12px;
+      --bg-main: rgba(0, 0, 0, 0.12);
+      --bg-panel: rgba(8, 11, 16, 0.28);
+      --bg-subcard: rgba(14, 18, 26, 0.32);
+      --bg-row: rgba(12, 16, 24, 0.26);
+      --bg-row-focus: rgba(245, 185, 66, 0.24);
+      --bg-btn: rgba(16, 20, 28, 0.34);
+      --border-subtle: rgba(255, 255, 255, 0.16);
+      --border-strong: rgba(255, 255, 255, 0.28);
+      --text-dim: #e2ebf5;
       background: var(--bg-main);
-    }
-
-    body.theme-transparent .row-item,
-    body.theme-transparent .preview-shell,
-    body.theme-transparent .top-btn,
-    body.theme-transparent .modal-card {
-      backdrop-filter: blur(var(--blur-amount));
-      -webkit-backdrop-filter: blur(var(--blur-amount));
     }
 
     body.theme-transparent .row-title,
     body.theme-transparent .info-title,
-    body.theme-transparent .brand-text {
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+    body.theme-transparent .brand-text,
+    body.theme-transparent .h-card-title,
+    body.theme-transparent .hero-banner-title {
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92);
     }
 
     .app {
@@ -72,25 +65,25 @@
       height: 100%;
       display: flex;
       flex-direction: column;
-      padding: 16px 26px 12px;
-      gap: 12px;
+      padding: 14px 24px 10px;
+      gap: 10px;
     }
 
-    /* Top Bar (In RTL: first child = Top Right cluster, second child = Top Left Brand) */
+    /* Top Bar (RTL: first child = Top Right cluster, second child = Top Left Brand) */
     .topbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
       border-bottom: 1px solid var(--border-subtle);
-      padding-bottom: 11px;
-      gap: 14px;
+      padding-bottom: 10px;
+      gap: 12px;
       flex: 0 0 auto;
     }
 
     .top-actions {
       display: flex;
       align-items: center;
-      gap: 9px;
+      gap: 8px;
       flex: 0 0 auto;
     }
 
@@ -101,7 +94,7 @@
       padding-left: 8px;
       letter-spacing: 0.6px;
       font-variant-numeric: tabular-nums;
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
     }
 
     .top-btn {
@@ -109,8 +102,8 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 7px;
-      padding: 7px 14px;
+      gap: 6px;
+      padding: 7px 13px;
       border-radius: 8px;
       background: var(--bg-btn);
       border: 1px solid var(--border-subtle);
@@ -119,27 +112,15 @@
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
-      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
-    }
-
-    .top-btn.gold-pill {
-      background: linear-gradient(135deg, #f8c654, #e49c1a);
-      color: #161106;
-      border-color: rgba(255, 224, 140, 0.75);
-      font-weight: 800;
-      box-shadow: 0 2px 12px rgba(245, 185, 66, 0.25);
+      transition: transform 0.10s ease, border-color 0.10s ease, background 0.10s ease;
     }
 
     .top-btn.focused {
-      border-color: #ffffff;
-      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.85), 0 4px 14px rgba(0, 0, 0, 0.45);
-      transform: scale(1.04);
-    }
-
-    .top-btn:not(.gold-pill).focused {
       background: rgba(245, 185, 66, 0.24);
-      color: #ffffff;
       border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.75);
+      transform: scale(1.04);
+      color: #ffffff;
     }
 
     .top-icon {
@@ -159,13 +140,12 @@
       height: 9px;
       border-radius: 50%;
       background: #f5b942;
-      border: 1.5px solid #05070a;
+      border: 1.5px solid #000000;
       display: none;
     }
 
     .update-dot.visible {
       display: block;
-      box-shadow: 0 0 8px #f5b942;
     }
 
     .brand-group {
@@ -177,32 +157,26 @@
     }
 
     .brand-mark {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       object-fit: contain;
       display: block;
-      filter: drop-shadow(0 0 8px rgba(230, 57, 70, 0.45));
     }
 
     .brand-text {
-      font-size: 21px;
+      font-size: 20px;
       font-weight: 900;
       letter-spacing: -0.3px;
       line-height: 1;
       white-space: nowrap;
     }
 
-    .brand-oe {
-      color: #ff3b47;
-    }
-
-    .brand-mixy {
-      color: #ffffff;
-    }
+    .brand-oe { color: #ff3b47; }
+    .brand-mixy { color: #ffffff; }
 
     .context-pill {
       direction: rtl;
-      max-width: 240px;
+      max-width: 260px;
       padding: 4px 10px;
       border-radius: 6px;
       background: var(--bg-btn);
@@ -217,41 +191,42 @@
       display: none;
     }
 
-    .context-pill.visible {
-      display: inline-block;
-    }
+    .context-pill.visible { display: inline-block; }
 
-    /* Workspace: In RTL grid, Col 1 (1fr) = RIGHT List, Col 2 (34%) = LEFT Preview */
+    /* =========================================================================
+       VERTICAL LAYOUT (Default: Right Vertical List + Left Uncropped Preview)
+       ========================================================================= */
     .workspace {
       flex: 1;
       display: grid;
       grid-template-columns: 1fr 34%;
-      gap: 18px;
+      gap: 16px;
       min-height: 0;
     }
 
-    /* Right Vertical Card List */
+    .rail-panel {
+      display: none;
+    }
+
     .list-panel {
       grid-column: 1;
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 8px;
       overflow-y: auto;
       padding-left: 6px;
       min-height: 0;
     }
 
-    .list-panel::-webkit-scrollbar {
-      width: 5px;
+    .list-panel::-webkit-scrollbar,
+    .h-track::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
     }
 
-    .list-panel::-webkit-scrollbar-track {
-      background: rgba(255, 255, 255, 0.04);
-      border-radius: 4px;
-    }
-
-    .list-panel::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.24);
+    .list-panel::-webkit-scrollbar-thumb,
+    .h-track::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.22);
       border-radius: 4px;
     }
 
@@ -259,62 +234,58 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 11px 16px;
-      border-radius: 10px;
+      padding: 10px 15px;
+      border-radius: 9px;
       background: var(--bg-row);
       border: 1px solid var(--border-subtle);
       cursor: pointer;
       gap: 12px;
       flex: 0 0 auto;
-      transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
     }
 
-    .row-item.compact-row {
-      padding: 10px 15px;
+    .row-item.compact-row { padding: 9px 14px; }
+
+    .row-item.search-action-row {
+      background: rgba(245, 185, 66, 0.08);
+      border-color: rgba(245, 185, 66, 0.30);
     }
 
     .row-item.focused {
       background: var(--bg-row-focus);
       border-color: var(--accent);
-      box-shadow: 0 0 18px rgba(245, 185, 66, 0.20), inset 0 0 0 1px rgba(245, 185, 66, 0.35);
+      box-shadow: inset 0 0 0 1px rgba(245, 185, 66, 0.45);
     }
 
     .row-main {
       display: flex;
       align-items: center;
-      gap: 13px;
+      gap: 12px;
       min-width: 0;
       flex: 1;
     }
 
     .row-logo {
-      width: 36px;
-      height: 36px;
+      width: 34px;
+      height: 34px;
       flex: 0 0 auto;
       display: flex;
       align-items: center;
       justify-content: center;
-      border-radius: 9px;
+      border-radius: 8px;
       overflow: hidden;
       background: rgba(12, 16, 22, 0.65);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
     }
 
-    .row-logo svg {
-      width: 36px;
-      height: 36px;
-      display: block;
-    }
+    .row-logo svg { width: 34px; height: 34px; display: block; }
 
     .row-sec-icon {
-      width: 28px;
-      height: 28px;
+      width: 26px;
+      height: 26px;
       flex: 0 0 auto;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 19px;
-      line-height: 1;
+      font-size: 18px;
     }
 
     .row-text {
@@ -326,7 +297,7 @@
     }
 
     .row-title {
-      font-size: 15.5px;
+      font-size: 15px;
       font-weight: 700;
       color: #ffffff;
       white-space: nowrap;
@@ -337,7 +308,6 @@
 
     .row-sub {
       font-size: 12px;
-      font-weight: 500;
       color: var(--text-dim);
       white-space: nowrap;
       overflow: hidden;
@@ -347,42 +317,44 @@
     .row-right {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex: 0 0 auto;
+    }
+
+    .row-year {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--accent);
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: rgba(245, 185, 66, 0.14);
+      border: 1px solid rgba(245, 185, 66, 0.30);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
 
     .row-meta {
       font-size: 11.5px;
       font-weight: 700;
       color: var(--text-dim);
-      padding: 3px 8px;
+      padding: 2px 8px;
       border-radius: 5px;
-      background: rgba(255, 255, 255, 0.07);
+      background: rgba(255, 255, 255, 0.08);
       white-space: nowrap;
     }
 
-    .row-item.focused .row-meta {
-      color: #ffe29a;
-      background: rgba(245, 185, 66, 0.16);
-    }
-
     .row-check {
-      width: 20px;
-      height: 20px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      width: 18px;
       color: var(--accent);
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 900;
       opacity: 0;
+      text-align: center;
     }
 
-    .row-item.focused .row-check {
-      opacity: 1;
-    }
+    .row-item.focused .row-check { opacity: 1; }
 
-    /* Left Preview Panel */
+    /* Left Uncropped Poster Preview Panel */
     .preview-panel {
       grid-column: 2;
       display: flex;
@@ -394,134 +366,357 @@
       height: 100%;
       background: var(--bg-panel);
       border: 1px solid var(--border-subtle);
-      border-radius: 14px;
-      padding: 15px;
+      border-radius: 13px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       min-height: 0;
     }
 
     .preview-hero-card {
       background: var(--bg-subcard);
       border: 1px solid var(--border-subtle);
-      border-radius: 11px;
-      padding: 22px 16px;
+      border-radius: 10px;
+      padding: 20px 14px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
-      gap: 12px;
+      gap: 10px;
     }
 
     .hero-icon-glow {
-      width: 60px;
-      height: 60px;
-      border-radius: 14px;
+      width: 58px;
+      height: 58px;
+      border-radius: 13px;
       display: flex;
       align-items: center;
       justify-content: center;
       background: rgba(245, 185, 66, 0.10);
-      border: 1px solid rgba(245, 185, 66, 0.30);
-      box-shadow: 0 0 28px rgba(245, 185, 66, 0.25);
+      border: 1px solid rgba(245, 185, 66, 0.32);
     }
 
-    .hero-icon-glow svg {
-      width: 44px;
-      height: 44px;
-      display: block;
-    }
+    .hero-icon-glow svg { width: 42px; height: 42px; display: block; }
+    .hero-title { font-size: 17px; font-weight: 800; color: #ffffff; line-height: 1.35; }
+    .hero-title.gold { color: var(--accent); }
+    .hero-sub { font-size: 12.5px; color: var(--text-dim); line-height: 1.4; }
 
-    .hero-title {
-      font-size: 17.5px;
-      font-weight: 800;
-      color: #ffffff;
-      line-height: 1.35;
-    }
-
-    .hero-title.gold {
-      color: var(--accent);
-    }
-
-    .hero-sub {
-      font-size: 12.5px;
-      color: var(--text-dim);
-      line-height: 1.45;
-    }
-
+    /* Uncropped FULL original poster! */
     .preview-poster-box {
       width: 100%;
-      height: 228px;
-      flex: 0 0 auto;
+      flex: 1;
+      min-height: 190px;
       border-radius: 10px;
       overflow: hidden;
-      background: rgba(8, 11, 16, 0.72);
+      background: rgba(4, 6, 10, 0.85);
       border: 1px solid var(--border-subtle);
       display: flex;
       align-items: center;
       justify-content: center;
+      padding: 4px;
     }
 
     .preview-poster-box img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
+      border-radius: 6px;
     }
 
     .preview-info-body {
-      flex: 1;
+      flex: 0 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      min-height: 0;
-      overflow: hidden;
+      gap: 4px;
+      text-align: center;
     }
 
     .info-title {
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 800;
       color: #ffffff;
       line-height: 1.3;
     }
 
-    .item-sub {
-      font-size: 12px;
+    .item-year-badge {
+      font-size: 13px;
+      font-weight: 800;
       color: var(--accent);
-      font-weight: 700;
-    }
-
-    .item-story {
-      font-size: 12.5px;
-      color: var(--text-dim);
-      line-height: 1.5;
-      display: -webkit-box;
-      -webkit-line-clamp: 4;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
     }
 
     .preview-action-bar {
       background: var(--bg-subcard);
       border: 1px solid var(--border-strong);
       border-radius: 8px;
-      padding: 10px 14px;
+      padding: 8px 12px;
       text-align: center;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 700;
       color: #e6edf6;
       flex: 0 0 auto;
     }
 
-    /* Footer Bar (In RTL: first child = Right Hints, second child = Left Version) */
+    /* =========================================================================
+       HORIZONTAL LAYOUT (Matches Screenshots 5 & 7: Left Rail + Hero + Carousel)
+       ========================================================================= */
+    .horizontal-stage {
+      display: none;
+    }
+
+    body.layout-horizontal .workspace {
+      display: grid;
+      grid-template-columns: 1fr 68px;
+      gap: 14px;
+    }
+
+    body.layout-horizontal .list-panel,
+    body.layout-horizontal .preview-panel {
+      display: none;
+    }
+
+    body.layout-horizontal .rail-panel {
+      grid-column: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 10px 6px;
+    }
+
+    .rail-btn {
+      width: 46px;
+      height: 46px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-dim);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      font-size: 18px;
+    }
+
+    .rail-btn.active {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    .rail-btn.focused {
+      background: rgba(245, 185, 66, 0.22);
+      border-color: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.55);
+    }
+
+    .rail-lbl {
+      font-size: 9.5px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    body.layout-horizontal .horizontal-stage {
+      grid-column: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .hero-banner {
+      position: relative;
+      flex: 1;
+      min-height: 150px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 24px;
+      gap: 22px;
+    }
+
+    .hero-banner-info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      min-width: 0;
+      z-index: 2;
+    }
+
+    .hero-banner-title {
+      font-size: 26px;
+      font-weight: 900;
+      color: #ffffff;
+      line-height: 1.25;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .hero-banner-meta {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .hero-cta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 8px;
+      background: var(--bg-subcard);
+      border: 1px solid var(--border-strong);
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 800;
+    }
+
+    .hero-banner-media {
+      height: 100%;
+      max-height: 225px;
+      aspect-ratio: 2 / 3;
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(4, 6, 10, 0.8);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+    }
+
+    .hero-banner-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .hero-banner-media.square-logo {
+      aspect-ratio: 1 / 1;
+      max-height: 150px;
+    }
+
+    .h-carousel-wrap {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .h-section-label {
+      font-size: 14px;
+      font-weight: 800;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .h-track {
+      display: flex;
+      flex-direction: row;
+      gap: 11px;
+      overflow-x: auto;
+      padding: 4px 2px 6px;
+      scroll-behavior: smooth;
+    }
+
+    .h-card {
+      flex: 0 0 auto;
+      width: 142px;
+      background: var(--bg-row);
+      border: 1.5px solid var(--border-subtle);
+      border-radius: 11px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      cursor: pointer;
+    }
+
+    .h-card.source-card {
+      width: 152px;
+      align-items: center;
+      text-align: center;
+      padding: 13px 10px;
+    }
+
+    .h-card.wide-card {
+      width: 186px;
+      padding: 12px 12px;
+    }
+
+    .h-card.focused {
+      background: var(--bg-row-focus);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.55);
+      transform: translateY(-2px);
+    }
+
+    .h-poster-wrap {
+      width: 100%;
+      aspect-ratio: 2 / 3;
+      border-radius: 7px;
+      overflow: hidden;
+      background: #030508;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .h-poster-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .h-card-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.3;
+    }
+
+    .h-card-sub {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Footer */
     .footer-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
       border-top: 1px solid var(--border-subtle);
-      padding-top: 9px;
+      padding-top: 8px;
       font-size: 12px;
       color: var(--text-dim);
       flex: 0 0 auto;
@@ -530,24 +725,13 @@
     .footer-hints {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       flex-wrap: wrap;
     }
 
-    .hint-key {
-      color: #ffffff;
-      font-weight: 800;
-    }
-
-    .hint-back-click {
-      cursor: pointer;
-    }
-
-    .footer-version {
-      font-weight: 700;
-      color: var(--text-dim);
-      font-variant-numeric: tabular-nums;
-    }
+    .hint-key { color: #ffffff; font-weight: 800; }
+    .hint-back-click { cursor: pointer; }
+    .footer-version { font-weight: 700; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 
     .empty-msg {
       padding: 24px;
@@ -564,7 +748,7 @@
       bottom: 42px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(10, 14, 20, 0.94);
+      background: rgba(6, 9, 14, 0.94);
       border: 1px solid var(--accent);
       color: #ffffff;
       padding: 7px 18px;
@@ -573,20 +757,17 @@
       font-weight: 700;
       pointer-events: none;
       opacity: 0;
-      transition: opacity 0.18s ease;
+      transition: opacity 0.16s ease;
       z-index: 60;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
     }
 
-    .toast-bar.visible {
-      opacity: 1;
-    }
+    .toast-bar.visible { opacity: 1; }
 
     /* Modals */
     .modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(3, 5, 9, 0.78);
+      background: rgba(0, 0, 0, 0.80);
       display: none;
       align-items: center;
       justify-content: center;
@@ -594,36 +775,29 @@
       z-index: 100;
     }
 
-    .modal-overlay.open {
-      display: flex;
-    }
+    .modal-overlay.open { display: flex; }
 
     .modal-card {
       width: min(520px, 92vw);
       max-height: 84vh;
-      background: rgba(12, 16, 23, 0.96);
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: #0a0d14;
+      border: 1px solid rgba(255, 255, 255, 0.20);
       border-radius: 12px;
       padding: 18px 20px;
       display: flex;
       flex-direction: column;
       gap: 13px;
       color: #ffffff;
-      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.7);
     }
 
     .modal-card.compact-card {
-      width: min(370px, 86vw);
+      width: min(390px, 88vw);
       padding: 15px 18px;
       border-color: rgba(245, 185, 66, 0.55);
       gap: 10px;
     }
 
-    .modal-title {
-      font-size: 16.5px;
-      font-weight: 800;
-      color: #ffffff;
-    }
+    .modal-title { font-size: 16.5px; font-weight: 800; color: #ffffff; }
 
     .modal-body {
       font-size: 13.5px;
@@ -642,10 +816,10 @@
     }
 
     .modal-btn {
-      padding: 8px 18px;
+      padding: 8px 16px;
       border-radius: 7px;
-      background: #17202e;
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: #141b28;
+      border: 1px solid rgba(255, 255, 255, 0.18);
       color: #ffffff;
       font-size: 13.5px;
       font-weight: 700;
@@ -659,67 +833,94 @@
       font-weight: 800;
     }
 
+    .style-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .style-option {
+      padding: 12px 10px;
+      border-radius: 9px;
+      background: #111622;
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .style-option.active {
+      border-color: rgba(245, 185, 66, 0.45);
+      color: var(--accent);
+    }
+
+    .style-option.focused {
+      background: linear-gradient(135deg, #f8c654, #e49c1a);
+      color: #141006;
+      border-color: #ffffff;
+      font-weight: 800;
+    }
+
     .search-input {
       width: 100%;
       padding: 10px 14px;
       border-radius: 7px;
-      background: #070b11;
-      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: #05070c;
+      border: 1px solid rgba(255, 255, 255, 0.24);
       color: #ffffff;
       font-size: 15px;
       outline: none;
     }
 
-    .search-input.focused,
-    .search-input:focus {
-      border-color: var(--accent);
-    }
+    .search-input.focused, .search-input:focus { border-color: var(--accent); }
 
     .story-grid {
       display: grid;
-      grid-template-columns: 145px 1fr;
+      grid-template-columns: 150px 1fr;
       gap: 15px;
       align-items: start;
     }
 
     .story-poster {
-      width: 145px;
-      height: 205px;
+      width: 150px;
+      height: 215px;
       border-radius: 8px;
-      object-fit: cover;
-      background: #090d14;
+      object-fit: contain;
+      background: #05070c;
       border: 1px solid var(--border-subtle);
     }
   </style>
 </head>
 <body>
   <div class="app">
-    <!-- Topbar -->
+    <!-- Topbar (Ordered RTL right-to-left: بحث موحد -> مفضلة -> واجهة -> تحديث) -->
     <div class="topbar">
       <div class="top-actions" id="topActions">
         <div class="clock-pill" id="clockLabel">00:00</div>
         <button class="top-btn" id="btnSearchTop" data-top="search">
-          <span>بحث</span>
           <span class="top-icon">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           </span>
+          <span>بحث موحد</span>
+        </button>
+        <button class="top-btn" id="btnFavTop" data-top="fav">
+          <span style="color:var(--accent);">★</span>
+          <span>مفضلة</span>
         </button>
         <button class="top-btn" id="btnThemeTop" data-top="theme">
-          <span id="themeBtnLabel">واجهة سوداء</span>
           <span class="top-icon">
             <svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>
           </span>
+          <span id="themeBtnLabel">واجهة</span>
         </button>
         <button class="top-btn" id="btnUpdatesTop" data-top="updates">
-          <span>تحديث</span>
           <span class="top-icon">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
           </span>
+          <span>تحديث</span>
           <span class="update-dot" id="updateDot"></span>
-        </button>
-        <button class="top-btn gold-pill" id="btnFavTop" data-top="fav">
-          <span>المفضلة</span>
-          <span style="font-size:13px;">★</span>
         </button>
       </div>
 
@@ -730,37 +931,57 @@
       </div>
     </div>
 
-    <!-- Main 2-Column Workspace -->
+    <!-- Main Workspace (Supports Vertical & Horizontal TV Layouts) -->
     <div class="workspace">
       <div class="list-panel" id="rightPanel"></div>
       <div class="preview-panel" id="leftPanel"></div>
+      <div class="horizontal-stage" id="horizontalStage"></div>
+      <div class="rail-panel" id="railPanel"></div>
     </div>
 
     <!-- Footer -->
     <div class="footer-bar">
       <div class="footer-hints" id="footerHints">
-        <span><span class="hint-key">↑ ↓</span> تنقل</span>
+        <span><span class="hint-key">↑ ↓ ← →</span> تنقل</span>
         <span>•</span>
         <span><span class="hint-key">OK</span> دخول</span>
         <span>•</span>
-        <span><span class="hint-key">→</span> مفضلة</span>
+        <span><span class="hint-key">مطولاً OK</span> القصة</span>
+        <span>•</span>
+        <span><span class="hint-key">→</span> مفضلة / قارئ خارجي</span>
         <span>•</span>
         <span class="hint-back-click" id="footerBackTrigger"><span class="hint-key">BACK</span> رجوع</span>
       </div>
-      <div class="footer-version" id="versionLabel">النسخة v9.0</div>
+      <div class="footer-version" id="versionLabel">النسخة v10.0</div>
     </div>
   </div>
 
   <div class="toast-bar" id="toastBar"></div>
 
-  <!-- Full Story & Details Modal (TV D-Pad Scrollable) -->
+  <!-- Appearance & Layout Picker Modal (واجهة) -->
+  <div class="modal-overlay" id="styleOverlay">
+    <div class="modal-card compact-card" style="width:min(440px, 90vw);">
+      <div class="modal-title">إعدادات الواجهة والتصميم</div>
+      <div class="style-grid" id="styleModalGrid">
+        <button class="style-option" data-style-opt="theme:dark">سوداء جداً</button>
+        <button class="style-option" data-style-opt="theme:transparent">شفافة جداً</button>
+        <button class="style-option" data-style-opt="layout:vertical">تصميم عمودي</button>
+        <button class="style-option" data-style-opt="layout:horizontal">تصميم أفقي</button>
+      </div>
+      <div class="modal-actions" style="justify-content:center;">
+        <button class="modal-btn" data-style-opt="close">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full Story & Details Modal (Long-Press OK) -->
   <div class="modal-overlay" id="storyOverlay">
     <div class="modal-card" style="width:min(680px, 94vw);">
       <div class="modal-title" id="storyModalTitle">تفاصيل</div>
       <div class="story-grid">
         <img class="story-poster" id="storyModalPoster" alt="" />
         <div style="display:flex;flex-direction:column;gap:8px;min-width:0;">
-          <div class="item-sub" id="storyModalMeta"></div>
+          <div class="item-year-badge" id="storyModalMeta"></div>
           <div class="modal-body" id="storyModalText" style="max-height:44vh;"></div>
         </div>
       </div>
@@ -771,22 +992,23 @@
     </div>
   </div>
 
-  <!-- Compact TV-Remote Server Launch Confirmation (AflamFree) -->
+  <!-- Compact Confirm / Player Choice Modal -->
   <div class="modal-overlay" id="confirmOverlay">
     <div class="modal-card compact-card">
-      <div class="modal-title" id="confirmModalTitle">تأكيد تشغيل السيرفر</div>
-      <div class="modal-body" id="confirmModalBody" style="max-height:none;font-size:13px;">هل تريد تشغيل هذا السيرفر الآن؟</div>
+      <div class="modal-title" id="confirmModalTitle">تأكيد التشغيل</div>
+      <div class="modal-body" id="confirmModalBody" style="max-height:none;font-size:13px;">اختر طريقة التشغيل:</div>
       <div class="modal-actions" id="confirmModalActions" style="justify-content:center;">
-        <button class="modal-btn focused" data-confirm-btn="ok">تأكيد</button>
+        <button class="modal-btn focused" data-confirm-btn="ok">تشغيل الآن</button>
+        <button class="modal-btn" data-confirm-btn="external">قارئ خارجي ↗</button>
         <button class="modal-btn" data-confirm-btn="cancel">إلغاء</button>
       </div>
     </div>
   </div>
 
-  <!-- Search Modal -->
+  <!-- Browser Fallback Search Modal (Android TV uses native openTvSearchInput) -->
   <div class="modal-overlay" id="searchOverlay">
     <div class="modal-card">
-      <div class="modal-title" id="searchModalTitle">بحث</div>
+      <div class="modal-title" id="searchModalTitle">بحث موحد</div>
       <input class="search-input" id="searchInput" type="text" placeholder="اكتب اسم الفيلم أو المسلسل..." />
       <div class="modal-actions" id="searchModalActions">
         <button class="modal-btn" data-search-btn="go">بحث الآن</button>
@@ -848,14 +1070,13 @@
           if (window.AndroidBridge && typeof window.AndroidBridge.fetchUrl === "function") {
             const reqId = `req_${Date.now()}_${reqCounter++}`;
             return new Promise((resolve) => {
-              const hardTimeout = Math.max(timeoutMs + 5000, opts.useWebView ? 25000 : 12000);
+              const hardTimeout = Math.max(timeoutMs + 5000, opts.useWebView ? 26000 : 12000);
               const timer = setTimeout(() => {
                 if (pendingHttp.has(reqId)) {
                   pendingHttp.delete(reqId);
                   resolve({ ok: false, status: 0, url, body: "", error: "JS Timeout" });
                 }
               }, hardTimeout);
-
               pendingHttp.set(reqId, { resolve, timer });
               window.AndroidBridge.fetchUrl(reqId, url, JSON.stringify(customHeaders));
             });
@@ -910,9 +1131,7 @@
       const FAV_LOGO_SVG = `<svg viewBox="0 0 64 64" width="38" height="38"><rect width="64" height="64" rx="14" fill="#2d2410" stroke="#f5b942" stroke-width="2"/><path d="M32 14l5.4 11.4 12.6 1.7-9.2 8.8 2.3 12.5L32 42.3l-11.1 6.1 2.3-12.5-9.2-8.8 12.6-1.7z" fill="#f5b942"/></svg>`;
 
       function parseHtml(html) {
-        if (window.__StreamixyTestDomParser) {
-          return window.__StreamixyTestDomParser(html);
-        }
+        if (window.__StreamixyTestDomParser) return window.__StreamixyTestDomParser(html);
         return new DOMParser().parseFromString(String(html || ""), "text/html");
       }
 
@@ -924,6 +1143,25 @@
           .replace(/&nbsp;/g, " ")
           .replace(/\s+/g, " ")
           .trim();
+      }
+
+      function extractYear(primary, fallback) {
+        const combined = `${primary || ""} ${fallback || ""}`;
+        const m = combined.match(/\b(19[5-9]\d|20[0-3]\d)\b/);
+        return m ? m[1] : "";
+      }
+
+      function extractQuality(text) {
+        const s = String(text || "");
+        if (/4k|2160p|uhd/i.test(s)) return "4K";
+        if (/1080p|fhd|full\s*hd/i.test(s)) return "1080p";
+        if (/720p/i.test(s)) return "720p";
+        if (/480p/i.test(s)) return "480p";
+        if (/360p/i.test(s)) return "360p";
+        if (/web-dl|webrip/i.test(s)) return "WEB-DL";
+        if (/bluray|bdrip/i.test(s)) return "BluRay";
+        if (/hd/i.test(s)) return "HD";
+        return "";
       }
 
       function absUrl(href, base) {
@@ -1019,18 +1257,8 @@
             ? Uint8Array.from(atob(ivBase64), (c) => c.charCodeAt(0))
             : bin.slice(0, 16);
           const payload = ivBase64 ? bin : bin.slice(16);
-          const cryptoKey = await crypto.subtle.importKey(
-            "raw",
-            keyBytes,
-            { name: "AES-CBC" },
-            false,
-            ["decrypt"]
-          );
-          const decrypted = await crypto.subtle.decrypt(
-            { name: "AES-CBC", iv: ivBytes },
-            cryptoKey,
-            payload
-          );
+          const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-CBC" }, false, ["decrypt"]);
+          const decrypted = await crypto.subtle.decrypt({ name: "AES-CBC", iv: ivBytes }, cryptoKey, payload);
           return new TextDecoder("utf-8").decode(decrypted);
         } catch (_) {
           return "";
@@ -1052,7 +1280,6 @@
         }
 
         try {
-          // 1. Vidara API (used by ArabSeed)
           if (lower.includes("vidara")) {
             const fileCode = embedUrl.split("/").filter(Boolean).pop()?.replace(/\.html$/i, "");
             if (fileCode) {
@@ -1071,9 +1298,8 @@
             }
           }
 
-          // 2. Fetch embed HTML fast (no blocking WebView inside fan-out)
           const res = await window.StreamixyHttp.request(embedUrl, {
-            timeoutMs: 6000,
+            timeoutMs: 6500,
             headers: { Referer: referer || embedUrl }
           });
           if (!res?.body) return [];
@@ -1082,34 +1308,38 @@
           const unpacked = unpackDeanEdwards(body);
           if (unpacked) body += "\n" + unpacked.replace(/\\\//g, "/");
 
-          // 3. MixDrop (MDCore.wurl)
-          const mdMatch = body.match(/MDCore\.wurl\s*=\s*["']((?:https?:)?\/\/[^"']+)["']/i);
-          if (mdMatch) {
-            const mdUrl = absUrl(mdMatch[1], embedUrl);
-            if (mdUrl) {
-              return [{ server: serverLabel, url: mdUrl, quality: qualityHint, headers: { Referer: embedUrl } }];
+          // OK.ru data-options extraction
+          if (lower.includes("ok.ru")) {
+            const dec = body.replace(/&quot;/g, '"');
+            const mOk = [...dec.matchAll(/"url":"(https?:\/\/[^"]+)"[^}]*"name":"([^"]+)"/gi)];
+            if (mOk.length) {
+              return mOk.map((x) => ({
+                server: `${serverLabel} • ${x[2]}`,
+                url: x[1].replace(/\\u0026/g, "&"),
+                quality: extractQuality(x[2]) || qualityHint,
+                headers: { Referer: embedUrl }
+              }));
             }
           }
 
-          // 4. StreamTape (robotlink substring math)
-          const stUrl = extractStreamTapeUrl(body, embedUrl);
-          if (stUrl) {
-            return [{ server: serverLabel, url: stUrl, quality: qualityHint, headers: { Referer: embedUrl } }];
+          const mdMatch = body.match(/MDCore\.wurl\s*=\s*["']((?:https?:)?\/\/[^"']+)["']/i);
+          if (mdMatch) {
+            const mdUrl = absUrl(mdMatch[1], embedUrl);
+            if (mdUrl) return [{ server: serverLabel, url: mdUrl, quality: qualityHint, headers: { Referer: embedUrl } }];
           }
 
-          // 5. SmartPlayer / rpmshare AES encrypted sources
+          const stUrl = extractStreamTapeUrl(body, embedUrl);
+          if (stUrl) return [{ server: serverLabel, url: stUrl, quality: qualityHint, headers: { Referer: embedUrl } }];
+
           if (body.includes("kiemtienmua911ca")) {
             const b64Matches = [...body.matchAll(/["']([A-Za-z0-9+/=]{40,})["']/g)];
             for (const bm of b64Matches.slice(0, 4)) {
               const plain = await aesCbcDecryptUtf8(bm[1], "kiemtienmua911ca");
               const m3u8 = plain.match(/https?:\/\/[^"'<>\s]+\.(?:m3u8|mp4)[^"'<>\s]*/i);
-              if (m3u8) {
-                return [{ server: serverLabel, url: m3u8[0], quality: qualityHint, headers: { Referer: embedUrl } }];
-              }
+              if (m3u8) return [{ server: serverLabel, url: m3u8[0], quality: qualityHint, headers: { Referer: embedUrl } }];
             }
           }
 
-          // 6. Doodstream pass_md5
           const doodMatch = body.match(/\/pass_md5\/[^"'<>\s]+/);
           if (doodMatch) {
             const origin = new URL(embedUrl).origin;
@@ -1129,7 +1359,6 @@
             }
           }
 
-          // 7. Generic direct .m3u8 / .mp4 extraction (JWPlayer / LULU / Vidmoly / VidTube / OkStream / Uqload)
           const mediaMatches = [...body.matchAll(/(?:file|src|source|hls|url)\s*[:=]\s*["']((?:https?:)?\/\/[^"']+\.(?:m3u8|mp4|mkv)[^"']*)["']/gi)];
           for (const mm of mediaMatches) {
             const mediaUrl = absUrl(mm[1], embedUrl);
@@ -1152,6 +1381,8 @@
         FAV_LOGO_SVG,
         parseHtml,
         cleanText,
+        extractYear,
+        extractQuality,
         absUrl,
         cleanPoster,
         withTimeout,
@@ -1164,7 +1395,7 @@
     })();
   </script>
 
-  <!-- Load All 8 Source Plugins (Ordered cleanly to match OEMixy home screen) -->
+  <!-- Load All 23 Source Plugins -->
   <script src="sources/faselhd.js"></script>
   <script src="sources/akwam.js"></script>
   <script src="sources/arabseed.js"></script>
@@ -1173,17 +1404,35 @@
   <script src="sources/tuktukcinema.js"></script>
   <script src="sources/egydead.js"></script>
   <script src="sources/cimanow.js"></script>
+  <script src="sources/wecima.js"></script>
+  <script src="sources/movizland.js"></script>
+  <script src="sources/cimalina.js"></script>
+  <script src="sources/cinamana.js"></script>
+  <script src="sources/aflamtop.js"></script>
+  <script src="sources/fivetv.js"></script>
+  <script src="sources/witanime.js"></script>
+  <script src="sources/anime3rb.js"></script>
+  <script src="sources/anime4up.js"></script>
+  <script src="sources/shahiidanime.js"></script>
+  <script src="sources/animezid.js"></script>
+  <script src="sources/themoviebox.js"></script>
+  <script src="sources/showbox.js"></script>
+  <script src="sources/linkbox.js"></script>
+  <script src="sources/beinmatch.js"></script>
 
   <!-- Application Controller -->
   <script>
     (function () {
       const FAV_STORAGE_KEY = "oemixy_favorites_v1";
       const THEME_STORAGE_KEY = "oemixy_theme_v1";
+      const LAYOUT_STORAGE_KEY = "oemixy_layout_v1";
 
       const state = {
         screen: "sources", // "sources" | "favorites" | "sections" | "items" | "episodes" | "servers"
-        focusZone: "list", // "list" | "top"
+        focusZone: "list", // "list" | "top" | "rail"
         topIndex: 0,
+        railIndex: 1,
+        railFilter: "all", // "all" | "movies" | "series" | "anime"
         source: null,
         sections: [],
         section: null,
@@ -1196,49 +1445,44 @@
         index: 0,
         indexHistory: {},
         loading: false,
-        theme: localStorage.getItem(THEME_STORAGE_KEY) || localStorage.getItem("streamixy_theme_v1") || "dark",
+        theme: localStorage.getItem(THEME_STORAGE_KEY) || "dark",
+        layout: localStorage.getItem(LAYOUT_STORAGE_KEY) || "vertical",
         hasUpdate: false,
         updateRemoteVersion: 0,
-        activeModal: null, // null | "story" | "confirm" | "search" | "update" | "exit"
+        activeModal: null, // null | "story" | "confirm" | "search" | "style" | "update" | "exit"
+        searchScope: "all", // "all" | "site"
         modalBtnIndex: 0,
         pendingPlayStream: null,
         detailsCache: new Map(),
         toastTimer: null
       };
 
-      const SOURCE_SHORT_DESC = {
-        faselhd: "أفلام ومسلسلات • HD",
-        akwam: "أفلام ومسلسلات • HD",
-        arabseed: "أفلام ومسلسلات • HD",
-        aflamfree: "أفلام ومسلسلات • HD",
-        topcinema: "أفلام ومسلسلات • HD",
-        tuktukcinema: "أفلام ومسلسلات • HD",
-        egydead: "أفلام ومسلسلات • HD",
-        cimanow: "أفلام ومسلسلات • HD"
-      };
+      const ANIME_IDS = new Set(["witanime", "anime3rb", "anime4up", "shahiidanime", "animezid"]);
+      const MOVIE_FOCUS_IDS = new Set(["aflamfree", "aflamtop", "themoviebox", "showbox", "linkbox"]);
+
+      const RAIL_ITEMS = [
+        { id: "search", icon: "🔍", label: "بحث" },
+        { id: "all", icon: "🏠", label: "الرئيسية" },
+        { id: "movies", icon: "🎬", label: "أفلام" },
+        { id: "series", icon: "📺", label: "مسلسلات" },
+        { id: "anime", icon: "🐰", label: "أنمي" },
+        { id: "fav", icon: "★", label: "مفضلة" },
+        { id: "style", icon: "🎨", label: "واجهة" }
+      ];
 
       function getSectionIcon(title) {
         const t = String(title || "");
-        if (/أنمي|كرتون/.test(t)) return "🐰";
+        if (/بحث/.test(t)) return "🔍";
+        if (/أنمي|كرتون|ديزني|سبيستون/.test(t)) return "🐰";
         if (/عربي|مصري|رمضان/.test(t)) return "🌴";
         if (/آسيو|كوري|ياباني/.test(t)) return "⛩️";
         if (/هندي/.test(t)) return "🕌";
         if (/وثائق/.test(t)) return "📽️";
+        if (/مبار|رياض|بث مباشر/.test(t)) return "⚽";
         if (/مسلسل|حلقات|برامج|مصارع/.test(t)) return "📺";
         if (/نتفليكس|netflix/i.test(t)) return "🎬";
         if (/أجنب|أوسكار|imdb/i.test(t)) return "🎞️";
         return "🎦";
-      }
-
-      function getSectionSubtitle(sec) {
-        const t = String(sec?.title || "");
-        if (/عربي|رمضان/.test(t)) return "القسم المحدّد • محتوى عربي";
-        if (/آسيو/.test(t)) return "القسم المحدّد • محتوى آسيوي";
-        if (/هندي/.test(t)) return "القسم المحدّد • محتوى هندي";
-        if (/أنمي|كرتون/.test(t)) return "القسم المحدّد • أنمي وكرتون";
-        if (/ترك/.test(t)) return "القسم المحدّد • محتوى تركي";
-        if (/وثائق/.test(t)) return "القسم المحدّد • أفلام وثائقية";
-        return "القسم المحدّد • محتوى أجنبي";
       }
 
       function getFavorites() {
@@ -1276,6 +1520,7 @@
             sourceId: item.sourceId || state.source?.id || "faselhd",
             type: item.type || "movie",
             title: item.title || "",
+            year: item.year || "",
             url: item.url,
             poster: item.poster || "",
             rating: item.rating || "",
@@ -1294,11 +1539,22 @@
         state.theme = clean;
         localStorage.setItem(THEME_STORAGE_KEY, clean);
         document.body.classList.toggle("theme-transparent", clean === "transparent");
-        const label = document.getElementById("themeBtnLabel");
-        if (label) label.textContent = clean === "transparent" ? "واجهة شفافة" : "واجهة سوداء";
         if (notifyAndroid && window.AndroidBridge && typeof window.AndroidBridge.setThemeMode === "function") {
           window.AndroidBridge.setThemeMode(clean);
         }
+      }
+
+      function applyLayout(mode, notifyAndroid = true) {
+        const clean = mode === "horizontal" ? "horizontal" : "vertical";
+        const changed = state.layout !== clean;
+        state.layout = clean;
+        localStorage.setItem(LAYOUT_STORAGE_KEY, clean);
+        document.body.classList.toggle("layout-horizontal", clean === "horizontal");
+        if (clean === "vertical" && state.focusZone === "rail") state.focusZone = "list";
+        if (notifyAndroid && window.AndroidBridge && typeof window.AndroidBridge.setLayoutMode === "function") {
+          window.AndroidBridge.setLayoutMode(clean);
+        }
+        if (changed) render();
       }
 
       function showToast(msg) {
@@ -1307,19 +1563,28 @@
         el.textContent = msg;
         el.classList.add("visible");
         clearTimeout(state.toastTimer);
-        state.toastTimer = setTimeout(() => el.classList.remove("visible"), 2400);
+        state.toastTimer = setTimeout(() => el.classList.remove("visible"), 2200);
       }
 
       function getTopButtons() {
-        return Array.from(document.querySelectorAll("#topActions .top-btn"))
-          .filter((btn) => btn.style.display !== "none");
+        return Array.from(document.querySelectorAll("#topActions .top-btn"));
+      }
+
+      function getFilteredSources() {
+        const all = Object.values(window.StreamixySources || {});
+        if (state.layout === "horizontal") {
+          if (state.railFilter === "anime") return all.filter((s) => ANIME_IDS.has(s.id));
+          if (state.railFilter === "movies") return all.filter((s) => !ANIME_IDS.has(s.id) && s.id !== "beinmatch");
+          if (state.railFilter === "series") return all.filter((s) => !MOVIE_FOCUS_IDS.has(s.id) && s.id !== "beinmatch");
+        }
+        return all;
       }
 
       function getCurrentList() {
-        if (state.screen === "sources") return Object.values(window.StreamixySources || {});
+        if (state.screen === "sources") return getFilteredSources();
         if (state.screen === "favorites") return getFavorites();
-        if (state.screen === "sections") return state.sections;
-        if (state.screen === "items") return state.items;
+        if (state.screen === "sections") return [{ isSiteSearch: true, title: `بحث داخل ${state.source?.shortName || "الموقع"}` }, ...state.sections];
+        if (state.screen === "items") return [{ isSiteSearch: true, title: `بحث داخل ${state.source?.shortName || "الموقع"}` }, ...state.items];
         if (state.screen === "episodes") return state.episodes;
         if (state.screen === "servers") return state.streams;
         return [];
@@ -1333,30 +1598,25 @@
           .replace(/"/g, "&quot;");
       }
 
-      function hydrateItemDetailsAsync(item) {
-        if (!item?.url || item.story || state.detailsCache.has(item.url)) return;
-        const srcObj = item.sourceId ? window.StreamixySources[item.sourceId] : state.source;
-        if (!srcObj || typeof srcObj.getDetails !== "function") return;
-        state.detailsCache.set(item.url, "loading");
-        srcObj.getDetails(item).then((details) => {
-          if (details && details.story) {
-            state.detailsCache.set(item.url, details);
-            Object.assign(item, {
-              story: details.story,
-              poster: details.poster || item.poster,
-              genre: details.genre || item.genre
-            });
-            const activeList = getCurrentList();
-            if (activeList[state.index]?.url === item.url) render();
-          }
-        }).catch(() => {});
-      }
-
       function renderTopFocus() {
         const btns = getTopButtons();
-        if (state.topIndex >= btns.length) state.topIndex = Math.max(0, btns.length - 1);
+        if (state.topIndex < 0) state.topIndex = btns.length - 1;
+        if (state.topIndex >= btns.length) state.topIndex = 0;
         btns.forEach((b, i) => {
           b.classList.toggle("focused", state.focusZone === "top" && i === state.topIndex);
+        });
+      }
+
+      function renderRailFocus() {
+        const rail = document.getElementById("railPanel");
+        if (!rail) return;
+        const btns = Array.from(rail.querySelectorAll(".rail-btn"));
+        if (state.railIndex < 0) state.railIndex = btns.length - 1;
+        if (state.railIndex >= btns.length) state.railIndex = 0;
+        btns.forEach((b, i) => {
+          b.classList.toggle("focused", state.focusZone === "rail" && i === state.railIndex);
+          const id = b.getAttribute("data-rail");
+          b.classList.toggle("active", (state.screen === "favorites" && id === "fav") || (state.screen === "sources" && state.railFilter === id));
         });
       }
 
@@ -1372,102 +1632,41 @@
         }
       }
 
-      function render() {
-        renderTopFocus();
-
+      function renderVerticalPreviewOnly(list) {
         const leftPanel = document.getElementById("leftPanel");
-        const rightPanel = document.getElementById("rightPanel");
-
-        const list = getCurrentList();
-        if (list.length) {
-          if (state.index < 0) state.index = list.length - 1;
-          if (state.index >= list.length) state.index = 0;
-        } else {
-          state.index = 0;
-        }
-
-        leftPanel.innerHTML = "";
-        rightPanel.innerHTML = "";
+        if (!leftPanel) return;
+        const m = list[state.index];
 
         if (state.screen === "sources") {
-          setContextHeader("");
-          const current = list[state.index];
-          if (current) {
-            leftPanel.innerHTML = `
-              <div class="preview-shell">
-                <div class="preview-hero-card">
-                  <div class="hero-icon-glow">${current.logo || ""}</div>
-                  <div class="hero-title">${escapeHtml(current.name)}</div>
-                  <div class="hero-sub">${escapeHtml(SOURCE_SHORT_DESC[current.id] || "أفلام ومسلسلات • HD")}</div>
-                </div>
-                <div class="preview-action-bar">اضغط OK لاستعراض الأقسام</div>
+          leftPanel.innerHTML = m ? `
+            <div class="preview-shell">
+              <div class="preview-hero-card">
+                <div class="hero-icon-glow">${m.logo || ""}</div>
+                <div class="hero-title">${escapeHtml(m.name)}</div>
+                <div class="hero-sub">${escapeHtml(m.desc || "أفلام ومسلسلات • HD")}</div>
               </div>
-            `;
-          }
-          list.forEach((src, idx) => {
-            const isFocused = state.focusZone === "list" && idx === state.index;
-            const row = document.createElement("div");
-            row.className = "row-item" + (isFocused ? " focused" : "");
-            const subDesc = SOURCE_SHORT_DESC[src.id] || "أفلام ومسلسلات • HD";
-            row.innerHTML = `
-              <span class="row-main">
-                <span class="row-logo">${src.logo || ""}</span>
-                <span class="row-text">
-                  <span class="row-title">${escapeHtml(src.name)}</span>
-                  <span class="row-sub">${escapeHtml(subDesc)}</span>
-                </span>
-              </span>
-              <span class="row-right">
-                <span class="row-check">✓</span>
-              </span>
-            `;
-            row.onclick = () => { state.focusZone = "list"; state.index = idx; selectCurrent(); };
-            rightPanel.appendChild(row);
-          });
+              <div class="preview-action-bar">اضغط OK لاستعراض الأقسام</div>
+            </div>
+          ` : "";
+          return;
         }
 
         if (state.screen === "sections") {
-          setContextHeader(state.source?.shortName || "");
-          const sec = list[state.index];
-          if (sec) {
-            leftPanel.innerHTML = `
-              <div class="preview-shell">
-                <div class="preview-hero-card">
-                  <div class="hero-icon-glow">${state.source?.logo || ""}</div>
-                  <div class="hero-title gold">${escapeHtml(sec.title)}</div>
-                  <div class="hero-sub">${escapeHtml(getSectionSubtitle(sec))}</div>
-                </div>
-                <div class="preview-action-bar">اضغط OK لتصفح القسم</div>
+          leftPanel.innerHTML = m ? `
+            <div class="preview-shell">
+              <div class="preview-hero-card">
+                <div class="hero-icon-glow">${state.source?.logo || ""}</div>
+                <div class="hero-title gold">${escapeHtml(m.title)}</div>
+                <div class="hero-sub">${m.isSiteSearch ? "ابحث بالاسم مباشرة داخل هذا الموقع" : escapeHtml(state.source?.name || "")}</div>
               </div>
-            `;
-          }
-          list.forEach((s, idx) => {
-            const isFocused = state.focusZone === "list" && idx === state.index;
-            const row = document.createElement("div");
-            row.className = "row-item compact-row" + (isFocused ? " focused" : "");
-            row.innerHTML = `
-              <span class="row-main">
-                <span class="row-sec-icon">${getSectionIcon(s.title)}</span>
-                <span class="row-text">
-                  <span class="row-title">${escapeHtml(s.title)}</span>
-                </span>
-              </span>
-              <span class="row-right">
-                <span class="row-check">✓</span>
-              </span>
-            `;
-            row.onclick = () => { state.focusZone = "list"; state.index = idx; selectCurrent(); };
-            rightPanel.appendChild(row);
-          });
+              <div class="preview-action-bar">${m.isSiteSearch ? "اضغط OK لفتح البحث" : "اضغط OK لتصفح القسم"}</div>
+            </div>
+          ` : "";
+          return;
         }
 
         if (state.screen === "items" || state.screen === "favorites") {
-          const ctxText = state.screen === "favorites"
-            ? `★ المفضلة (${list.length})`
-            : `${state.source?.shortName || ""} • ${state.section?.title || ""}`;
-          setContextHeader(ctxText);
-
-          if (!list.length) {
+          if (!m) {
             leftPanel.innerHTML = `
               <div class="preview-shell">
                 <div class="preview-hero-card">
@@ -1477,160 +1676,369 @@
                 <div class="preview-action-bar">BACK للعودة</div>
               </div>
             `;
-            rightPanel.innerHTML = `<div class="empty-msg">${state.screen === "favorites" ? "لا توجد عناصر في المفضلة بعد. اضغط يمين (→) على أي فيلم أو مسلسل لإضافته." : "لم يتم العثور على عناصر في هذا القسم."}</div>`;
-          } else {
-            const m = list[state.index];
-            if (m && !m.isNextPage && !m.story) hydrateItemDetailsAsync(m);
-
-            const posterHtml = m?.poster
-              ? `<img src="${escapeHtml(m.poster)}" alt="${escapeHtml(m.title)}" onerror="this.parentElement.innerHTML='<span style=color:#8fa0b5;font-size:13px>لا يوجد أفيش</span>'" />`
-              : `<span style="color:#8fa0b5;font-size:13px;">${escapeHtml(m?.title || "")}</span>`;
-
-            const favTag = m && !m.isNextPage && isFavorite(m) ? "★ مفضل" : "";
-            const subParts = [m?.genre, m?.rating, m?.quality, favTag].filter(Boolean);
-
+            return;
+          }
+          if (m.isSiteSearch || m.isNextPage) {
             leftPanel.innerHTML = `
               <div class="preview-shell">
-                <div style="display:flex;flex-direction:column;gap:10px;min-height:0;flex:1;">
-                  <div class="preview-poster-box">${posterHtml}</div>
-                  <div class="preview-info-body">
-                    <div class="info-title">${escapeHtml(m?.title || "")}</div>
-                    ${subParts.length ? `<div class="item-sub">${escapeHtml(subParts.join(" • "))}</div>` : ""}
-                    <div class="item-story">${escapeHtml(m?.story || "اضغط مطولاً على OK لعرض القصة والمعلومات الكاملة.")}</div>
-                  </div>
+                <div class="preview-hero-card">
+                  <div class="hero-icon-glow">${m.isSiteSearch ? "🔍" : "➕"}</div>
+                  <div class="hero-title gold">${escapeHtml(m.title)}</div>
                 </div>
-                <div class="preview-action-bar">${m?.isNextPage ? "اضغط OK لتحميل المزيد" : "OK عرض • مطولاً OK القصة • → مفضلة"}</div>
+                <div class="preview-action-bar">اضغط OK للمتابعة</div>
               </div>
             `;
-
-            list.forEach((item, idx) => {
-              const isFocused = state.focusZone === "list" && idx === state.index;
-              const row = document.createElement("div");
-              row.className = "row-item compact-row" + (isFocused ? " focused" : "");
-              const star = !item.isNextPage && isFavorite(item) ? "★ " : "";
-              const meta = item.isNextPage ? "المزيد" : [item.quality, item.rating].filter(Boolean).join(" • ");
-              row.innerHTML = `
-                <span class="row-main">
-                  <span class="row-sec-icon">${item.isNextPage ? "➕" : (item.type === "series" ? "📺" : "🎬")}</span>
-                  <span class="row-text">
-                    <span class="row-title">${star}${escapeHtml(item.title)}</span>
-                  </span>
-                </span>
-                <span class="row-right">
-                  ${meta ? `<span class="row-meta">${escapeHtml(meta)}</span>` : ""}
-                  <span class="row-check">✓</span>
-                </span>
-              `;
-              row.onclick = () => { state.focusZone = "list"; state.index = idx; selectCurrent(); };
-              rightPanel.appendChild(row);
-            });
+            return;
           }
-        }
-
-        if (state.screen === "episodes") {
-          const parent = state.item;
-          setContextHeader(parent?.title || "الحلقات");
-          const posterHtml = parent?.poster
-            ? `<img src="${escapeHtml(parent.poster)}" alt="" />`
-            : `<span style="color:#8fa0b5;font-size:13px;">${escapeHtml(parent?.title || "")}</span>`;
-
+          const posterHtml = m.poster
+            ? `<img src="${escapeHtml(m.poster)}" alt="" />`
+            : `<span style="color:#8fa0b5;font-size:13px;">${escapeHtml(m.title)}</span>`;
           leftPanel.innerHTML = `
             <div class="preview-shell">
-              <div style="display:flex;flex-direction:column;gap:10px;min-height:0;flex:1;">
-                <div class="preview-poster-box">${posterHtml}</div>
-                <div class="preview-info-body">
-                  <div class="info-title">${escapeHtml(parent.title)}</div>
-                  <div class="item-sub">${escapeHtml([parent.genre, parent.rating, `${state.episodes.length} حلقة`].filter(Boolean).join(" • "))}</div>
-                  <div class="item-story">${escapeHtml(parent.story || "")}</div>
-                </div>
+              <div class="preview-poster-box">${posterHtml}</div>
+              <div class="preview-info-body">
+                <div class="info-title">${escapeHtml(m.title)}</div>
+                ${m.year ? `<div class="item-year-badge">${escapeHtml(m.year)}</div>` : ""}
               </div>
-              <div class="preview-action-bar">اضغط OK لعرض السيرفرات</div>
+              <div class="preview-action-bar">OK عرض • مطولاً OK القصة • → مفضلة</div>
             </div>
           `;
+          return;
+        }
 
-          list.forEach((ep, idx) => {
-            const isFocused = state.focusZone === "list" && idx === state.index;
-            const row = document.createElement("div");
+        if (state.screen === "episodes" || state.screen === "servers") {
+          const target = state.episode || state.item || {};
+          const posterUrl = target.poster || state.item?.poster || "";
+          const posterHtml = posterUrl
+            ? `<img src="${escapeHtml(posterUrl)}" alt="" />`
+            : `<span style="color:#8fa0b5;font-size:13px;">${escapeHtml(target.title || "")}</span>`;
+          const yr = target.year || state.item?.year || "";
+          leftPanel.innerHTML = `
+            <div class="preview-shell">
+              <div class="preview-poster-box">${posterHtml}</div>
+              <div class="preview-info-body">
+                <div class="info-title">${escapeHtml(target.title || "")}</div>
+                ${yr ? `<div class="item-year-badge">${escapeHtml(yr)}</div>` : ""}
+              </div>
+              <div class="preview-action-bar">${state.screen === "servers" ? "OK تشغيل داخلي • → قارئ خارجي" : "اضغط OK لعرض السيرفرات"}</div>
+            </div>
+          `;
+        }
+      }
+
+      function renderHorizontalHeroOnly(list) {
+        const hero = document.getElementById("hHeroBanner");
+        if (!hero) return;
+        const m = list[state.index];
+        if (!m) {
+          hero.innerHTML = `<div class="hero-banner-info"><div class="hero-banner-title">لا توجد عناصر</div></div>`;
+          return;
+        }
+        let title = m.title || m.name || "";
+        let meta = "";
+        let cta = "اضغط OK للمتابعة ▶";
+        let mediaHtml = "";
+        let isSquare = false;
+
+        if (state.screen === "sources") {
+          meta = m.desc || "أفلام ومسلسلات • HD";
+          cta = "اضغط OK لاستعراض الأقسام ▶";
+          mediaHtml = m.logo || "";
+          isSquare = true;
+        } else if (state.screen === "sections") {
+          meta = state.source?.name || "";
+          cta = m.isSiteSearch ? "اضغط OK للبحث داخل الموقع ▶" : "اضغط OK لتصفح القسم ▶";
+          mediaHtml = state.source?.logo || "";
+          isSquare = true;
+        } else {
+          const p = m.poster || state.item?.poster || "";
+          const yr = m.year || state.item?.year || "";
+          meta = yr ? `سنة الإنتاج: ${yr}` : (m.quality || "");
+          cta = state.screen === "servers" ? "OK تشغيل داخلي • → قارئ خارجي" : (m.isSiteSearch ? "OK للبحث ▶" : "OK عرض • مطولاً OK القصة ▶");
+          mediaHtml = p ? `<img src="${escapeHtml(p)}" alt="" />` : `<span style="font-size:28px;">🎬</span>`;
+        }
+
+        hero.innerHTML = `
+          <div class="hero-banner-info">
+            <div class="hero-banner-title">${escapeHtml(title)}</div>
+            ${meta ? `<div class="hero-banner-meta">${escapeHtml(meta)}</div>` : ""}
+            <div class="hero-cta-pill">${cta}</div>
+          </div>
+          <div class="hero-banner-media${isSquare ? " square-logo" : ""}">${mediaHtml}</div>
+        `;
+      }
+
+      /* Fast incremental focus update without rebuilding list DOM! */
+      function updateListFocusOnly() {
+        renderTopFocus();
+        const list = getCurrentList();
+        if (list.length) {
+          if (state.index < 0) state.index = list.length - 1;
+          if (state.index >= list.length) state.index = 0;
+        } else {
+          state.index = 0;
+        }
+
+        if (state.layout === "horizontal") {
+          renderRailFocus();
+          const track = document.getElementById("hTrack");
+          if (track) {
+            Array.from(track.children).forEach((el, idx) => {
+              el.classList.toggle("focused", state.focusZone === "list" && idx === state.index);
+            });
+            if (state.focusZone === "list" && track.children[state.index]) {
+              track.children[state.index].scrollIntoView({ block: "nearest", inline: "center" });
+            }
+          }
+          renderHorizontalHeroOnly(list);
+        } else {
+          const rightPanel = document.getElementById("rightPanel");
+          if (rightPanel) {
+            Array.from(rightPanel.children).forEach((el, idx) => {
+              el.classList.toggle("focused", state.focusZone === "list" && idx === state.index);
+            });
+            if (state.focusZone === "list" && rightPanel.children[state.index]) {
+              rightPanel.children[state.index].scrollIntoView({ block: "nearest" });
+            }
+          }
+          renderVerticalPreviewOnly(list);
+        }
+      }
+
+      function render() {
+        renderTopFocus();
+        const list = getCurrentList();
+        if (list.length) {
+          if (state.index < 0) state.index = list.length - 1;
+          if (state.index >= list.length) state.index = 0;
+        } else {
+          state.index = 0;
+        }
+
+        if (state.screen === "sources") setContextHeader("");
+        else if (state.screen === "sections") setContextHeader(state.source?.shortName || "");
+        else if (state.screen === "favorites") setContextHeader(`★ مفضلة (${list.length})`);
+        else if (state.screen === "items") setContextHeader(`${state.source?.shortName || ""} • ${state.section?.title || ""}`);
+        else if (state.screen === "episodes") setContextHeader(state.item?.title || "الحلقات");
+        else if (state.screen === "servers") setContextHeader(`السيرفرات • ${(state.episode || state.item)?.title || ""}`);
+
+        if (state.layout === "horizontal") {
+          renderHorizontal(list);
+          return;
+        }
+
+        const rightPanel = document.getElementById("rightPanel");
+        rightPanel.innerHTML = "";
+        renderVerticalPreviewOnly(list);
+
+        if (!list.length) {
+          rightPanel.innerHTML = `<div class="empty-msg">${state.screen === "favorites" ? "المفضلة فارغة. اضغط يمين (→) على أي فيلم أو مسلسل لإضافته." : "لم يتم العثور على عناصر."}</div>`;
+          return;
+        }
+
+        const frag = document.createDocumentFragment();
+        list.forEach((entry, idx) => {
+          const isFocused = state.focusZone === "list" && idx === state.index;
+          const row = document.createElement("div");
+
+          if (state.screen === "sources") {
+            row.className = "row-item" + (isFocused ? " focused" : "");
+            row.innerHTML = `
+              <span class="row-main">
+                <span class="row-logo">${entry.logo || ""}</span>
+                <span class="row-text">
+                  <span class="row-title">${escapeHtml(entry.name)}</span>
+                  <span class="row-sub">${escapeHtml(entry.desc || "أفلام ومسلسلات • HD")}</span>
+                </span>
+              </span>
+              <span class="row-right"><span class="row-check">✓</span></span>
+            `;
+          } else if (state.screen === "sections") {
+            row.className = "row-item compact-row" + (entry.isSiteSearch ? " search-action-row" : "") + (isFocused ? " focused" : "");
+            row.innerHTML = `
+              <span class="row-main">
+                <span class="row-sec-icon">${getSectionIcon(entry.title)}</span>
+                <span class="row-text"><span class="row-title">${escapeHtml(entry.title)}</span></span>
+              </span>
+              <span class="row-right"><span class="row-check">✓</span></span>
+            `;
+          } else if (state.screen === "items" || state.screen === "favorites") {
+            row.className = "row-item compact-row" + (entry.isSiteSearch ? " search-action-row" : "") + (isFocused ? " focused" : "");
+            const star = !entry.isNextPage && !entry.isSiteSearch && isFavorite(entry) ? "★ " : "";
+            const yrHtml = !entry.isNextPage && !entry.isSiteSearch && entry.year ? `<span class="row-year">${escapeHtml(entry.year)}</span>` : "";
+            const icon = entry.isSiteSearch ? "🔍" : (entry.isNextPage ? "➕" : (entry.type === "series" ? "📺" : "🎬"));
+            row.innerHTML = `
+              <span class="row-main">
+                <span class="row-sec-icon">${icon}</span>
+                <span class="row-text"><span class="row-title">${star}${escapeHtml(entry.title)}</span></span>
+              </span>
+              <span class="row-right">${yrHtml}<span class="row-check">✓</span></span>
+            `;
+          } else if (state.screen === "episodes") {
             row.className = "row-item compact-row" + (isFocused ? " focused" : "");
             row.innerHTML = `
               <span class="row-main">
                 <span class="row-sec-icon">📺</span>
-                <span class="row-text">
-                  <span class="row-title">${escapeHtml(ep.title)}</span>
-                </span>
+                <span class="row-text"><span class="row-title">${escapeHtml(entry.title)}</span></span>
+              </span>
+              <span class="row-right"><span class="row-meta">سيرفرات</span><span class="row-check">✓</span></span>
+            `;
+          } else if (state.screen === "servers") {
+            row.className = "row-item compact-row" + (isFocused ? " focused" : "");
+            const badge = entry.isDownload ? `تحميل • ${entry.quality || "مباشر"}` : (entry.quality || "HD");
+            row.innerHTML = `
+              <span class="row-main">
+                <span class="row-sec-icon">${entry.isDownload ? "⬇️" : "▶️"}</span>
+                <span class="row-text"><span class="row-title">${idx + 1}. ${escapeHtml(entry.server)}</span></span>
               </span>
               <span class="row-right">
-                <span class="row-meta">سيرفرات</span>
+                <span class="row-meta">${escapeHtml(badge)}</span>
+                <span class="row-meta" data-ext-idx="${idx}" style="color:var(--accent);cursor:pointer;">↗ خارجي</span>
                 <span class="row-check">✓</span>
               </span>
             `;
-            row.onclick = () => { state.focusZone = "list"; state.index = idx; selectCurrent(); };
-            rightPanel.appendChild(row);
-          });
+          }
+
+          row.onclick = (e) => {
+            const extTarget = e.target?.closest?.("[data-ext-idx]");
+            if (extTarget && state.screen === "servers") {
+              e.stopPropagation();
+              launchExternalPlayer(list[idx]);
+              return;
+            }
+            state.focusZone = "list";
+            state.index = idx;
+            selectCurrent();
+          };
+          frag.appendChild(row);
+        });
+
+        rightPanel.appendChild(frag);
+        if (state.focusZone === "list" && rightPanel.children[state.index]) {
+          rightPanel.children[state.index].scrollIntoView({ block: "nearest" });
         }
+      }
 
-        if (state.screen === "servers") {
-          const target = state.episode || state.item;
-          setContextHeader(`السيرفرات • ${target?.title || ""}`);
-          const posterHtml = (target?.poster || state.item?.poster)
-            ? `<img src="${escapeHtml(target.poster || state.item?.poster)}" alt="" />`
-            : `<span style="color:#8fa0b5;font-size:13px;">${escapeHtml(target?.title || "")}</span>`;
+      function renderHorizontal(list) {
+        const rail = document.getElementById("railPanel");
+        const stage = document.getElementById("horizontalStage");
+        if (!rail || !stage) return;
 
-          leftPanel.innerHTML = `
-            <div class="preview-shell">
-              <div style="display:flex;flex-direction:column;gap:10px;min-height:0;flex:1;">
-                <div class="preview-poster-box">${posterHtml}</div>
-                <div class="preview-info-body">
-                  <div class="info-title">${escapeHtml(target?.title || "")}</div>
-                  <div class="item-sub">${escapeHtml([state.item?.genre, state.item?.rating, state.item?.quality].filter(Boolean).join(" • "))}</div>
-                  <div class="item-story">${escapeHtml(target?.story || state.item?.story || "")}</div>
-                </div>
-              </div>
-              <div class="preview-action-bar">اضغط OK للتشغيل الفوري</div>
+        rail.innerHTML = RAIL_ITEMS.map((r, i) => `
+          <button class="rail-btn${state.focusZone === "rail" && i === state.railIndex ? " focused" : ""}" data-rail="${r.id}" data-ridx="${i}">
+            <span>${r.icon}</span>
+            <span class="rail-lbl">${r.label}</span>
+          </button>
+        `).join("");
+        Array.from(rail.querySelectorAll(".rail-btn")).forEach((b, i) => {
+          b.onclick = () => { state.focusZone = "rail"; state.railIndex = i; activateRailButton(); };
+        });
+        renderRailFocus();
+
+        const headingMap = {
+          sources: "المصادر المتوفرة",
+          sections: state.source?.name || "الأقسام",
+          items: state.section?.title || "العناصر",
+          favorites: "المفضلة ★",
+          episodes: state.item?.title || "الحلقات",
+          servers: "سيرفرات المشاهدة والتحميل"
+        };
+
+        stage.innerHTML = `
+          <div class="hero-banner" id="hHeroBanner"></div>
+          <div class="h-carousel-wrap">
+            <div class="h-section-label">
+              <span>${escapeHtml(headingMap[state.screen] || "")} (${list.length})</span>
+              ${state.screen === "servers" ? `<span style="font-size:12px;color:var(--accent);">اضغط → أو خيار خارجي لتشغيل بقارئ خارجي ↗</span>` : ""}
             </div>
-          `;
+            <div class="h-track" id="hTrack"></div>
+          </div>
+        `;
 
-          if (!list.length) {
-            rightPanel.innerHTML = `<div class="empty-msg">لم يتم العثور على روابط تشغيل متاحة لهذا العنصر.</div>`;
-          } else {
-            list.forEach((st, idx) => {
-              const isFocused = state.focusZone === "list" && idx === state.index;
-              const row = document.createElement("div");
-              row.className = "row-item compact-row" + (isFocused ? " focused" : "");
-              const badge = st.isDownload ? `تحميل • ${st.quality || "مباشر"}` : (st.quality || "HD");
-              row.innerHTML = `
-                <span class="row-main">
-                  <span class="row-sec-icon">${st.isDownload ? "⬇️" : "▶️"}</span>
-                  <span class="row-text">
-                    <span class="row-title">${idx + 1}. ${escapeHtml(st.server)}</span>
-                  </span>
-                </span>
-                <span class="row-right">
-                  <span class="row-meta">${escapeHtml(badge)}</span>
-                  <span class="row-check">✓</span>
-                </span>
-              `;
-              row.onclick = () => { state.focusZone = "list"; state.index = idx; selectCurrent(); };
-              rightPanel.appendChild(row);
-            });
-          }
+        renderHorizontalHeroOnly(list);
+        const track = document.getElementById("hTrack");
+        if (!list.length) {
+          track.innerHTML = `<div class="empty-msg" style="width:100%;">لا توجد عناصر للعرض حالياً</div>`;
+          return;
         }
 
-        if (state.focusZone === "list") {
-          const active = rightPanel.children[state.index];
-          if (active && active.scrollIntoView) {
-            active.scrollIntoView({ block: "nearest" });
+        const frag = document.createDocumentFragment();
+        list.forEach((entry, idx) => {
+          const isFocused = state.focusZone === "list" && idx === state.index;
+          const card = document.createElement("div");
+
+          if (state.screen === "sources") {
+            card.className = "h-card source-card" + (isFocused ? " focused" : "");
+            card.innerHTML = `
+              <div class="hero-icon-glow" style="width:48px;height:48px;">${entry.logo || ""}</div>
+              <div class="h-card-title">${escapeHtml(entry.shortName || entry.name)}</div>
+              <div class="h-card-sub">HD</div>
+            `;
+          } else if (state.screen === "items" || state.screen === "favorites") {
+            card.className = "h-card" + (isFocused ? " focused" : "");
+            if (entry.isSiteSearch || entry.isNextPage) {
+              card.innerHTML = `
+                <div class="h-poster-wrap"><span style="font-size:32px;">${entry.isSiteSearch ? "🔍" : "➕"}</span></div>
+                <div class="h-card-title">${escapeHtml(entry.title)}</div>
+                <div class="h-card-sub">${entry.isSiteSearch ? "بحث بالموقع" : "التالي"}</div>
+              `;
+            } else {
+              const star = isFavorite(entry) ? "★ " : "";
+              card.innerHTML = `
+                <div class="h-poster-wrap">${entry.poster ? `<img src="${escapeHtml(entry.poster)}" alt="" />` : `<span style="font-size:26px;">🎬</span>`}</div>
+                <div class="h-card-title">${star}${escapeHtml(entry.title)}</div>
+                <div class="h-card-sub">${escapeHtml(entry.year || entry.quality || "")}</div>
+              `;
+            }
+          } else if (state.screen === "sections") {
+            card.className = "h-card wide-card" + (isFocused ? " focused" : "");
+            card.innerHTML = `
+              <div style="font-size:24px;">${getSectionIcon(entry.title)}</div>
+              <div class="h-card-title" style="white-space:normal;">${escapeHtml(entry.title)}</div>
+              <div class="h-card-sub">${entry.isSiteSearch ? "بحث سريع" : "تصفح القسم"}</div>
+            `;
+          } else if (state.screen === "episodes") {
+            card.className = "h-card wide-card" + (isFocused ? " focused" : "");
+            card.innerHTML = `
+              <div style="font-size:22px;">📺</div>
+              <div class="h-card-title">${escapeHtml(entry.title)}</div>
+              <div class="h-card-sub">عرض السيرفرات</div>
+            `;
+          } else if (state.screen === "servers") {
+            card.className = "h-card wide-card" + (isFocused ? " focused" : "");
+            card.innerHTML = `
+              <div style="font-size:20px;">${entry.isDownload ? "⬇️" : "▶️"}</div>
+              <div class="h-card-title">${idx + 1}. ${escapeHtml(entry.server)}</div>
+              <div class="h-card-sub">${escapeHtml(entry.quality || "HD")}</div>
+            `;
           }
+
+          card.onclick = () => { state.focusZone = "list"; state.index = idx; selectCurrent(); };
+          frag.appendChild(card);
+        });
+        track.appendChild(frag);
+        if (state.focusZone === "list" && track.children[state.index]) {
+          track.children[state.index].scrollIntoView({ block: "nearest", inline: "center" });
         }
       }
 
       function launchChosenStream(chosen) {
         if (!chosen?.url) return;
+        const baseMediaTitle = state.item?.title || chosen.server;
         const fullTitle = state.episode
           ? `${state.item.title} - ${state.episode.title} (${chosen.server})`
-          : `${state.item.title} (${chosen.server})`;
+          : `${state.item?.title || ""} (${chosen.server})`;
 
-        if (window.AndroidBridge && typeof window.AndroidBridge.playStreamWithData === "function") {
+        if (window.AndroidBridge && typeof window.AndroidBridge.playStreamWithDetails === "function") {
+          window.AndroidBridge.playStreamWithDetails(
+            chosen.url,
+            fullTitle,
+            JSON.stringify(chosen.headers || {}),
+            JSON.stringify(state.streams || []),
+            baseMediaTitle,
+            JSON.stringify([])
+          );
+        } else if (window.AndroidBridge && typeof window.AndroidBridge.playStreamWithData === "function") {
           window.AndroidBridge.playStreamWithData(
             chosen.url,
             fullTitle,
@@ -1644,11 +2052,28 @@
         }
       }
 
+      function launchExternalPlayer(chosen) {
+        if (!chosen?.url) return;
+        const fullTitle = state.episode
+          ? `${state.item.title} - ${state.episode.title}`
+          : (state.item?.title || chosen.server);
+        if (window.AndroidBridge && typeof window.AndroidBridge.playExternal === "function") {
+          window.AndroidBridge.playExternal(chosen.url, fullTitle, JSON.stringify(chosen.headers || {}));
+        } else {
+          showToast(`قارئ خارجي: ${chosen.server}`);
+        }
+      }
+
       async function selectCurrent() {
         if (state.loading) return;
         const list = getCurrentList();
         const chosen = list[state.index];
         if (!chosen) return;
+
+        if (chosen.isSiteSearch) {
+          openSearchModal("site");
+          return;
+        }
 
         if (state.screen === "sources") {
           state.indexHistory.sources = state.index;
@@ -1659,7 +2084,7 @@
             state.source = chosen;
             state.sections = secs || [];
             state.screen = "sections";
-            state.index = 0;
+            state.index = Math.min(1, Math.max(0, state.sections.length));
             render();
           } catch (_) {
             showToast("تعذر تحميل الأقسام");
@@ -1682,7 +2107,7 @@
               state.items.push({ isNextPage: true, title: "عرض المزيد • الصفحة 2" });
             }
             state.screen = "items";
-            state.index = 0;
+            state.index = state.items.length ? 1 : 0; // Highlight first item right under site search!
             render();
           } catch (_) {
             showToast("تعذر جلب عناصر القسم");
@@ -1707,7 +2132,7 @@
               if (fresh.length >= 6) {
                 state.items.push({ isNextPage: true, title: `عرض المزيد • الصفحة ${nextPage + 1}` });
               }
-              state.index = Math.min(state.index, Math.max(0, state.items.length - 1));
+              state.index = Math.min(state.index, Math.max(0, getCurrentList().length - 1));
               render();
             } catch (_) {
               showToast("لا توجد صفحات إضافية");
@@ -1731,6 +2156,7 @@
             const details = cached && cached !== "loading"
               ? cached
               : (activeSource.getDetails ? await activeSource.getDetails(chosen) : chosen);
+            if (details) state.detailsCache.set(chosen.url, details);
             const mergedItem = { ...chosen, ...(details || {}) };
             state.item = mergedItem;
 
@@ -1826,17 +2252,38 @@
         const btn = btns[state.topIndex];
         if (!btn) return;
         const action = btn.getAttribute("data-top");
-        if (action === "fav") {
+        if (action === "search") {
+          openSearchModal("all");
+        } else if (action === "fav") {
           state.focusZone = "list";
           state.screen = "favorites";
           state.index = 0;
           render();
         } else if (action === "theme") {
-          applyTheme(state.theme === "dark" ? "transparent" : "dark", true);
-        } else if (action === "search") {
-          openSearchModal();
+          openStyleModal();
         } else if (action === "updates") {
           triggerUpdateCheck();
+        }
+      }
+
+      function activateRailButton() {
+        const entry = RAIL_ITEMS[state.railIndex];
+        if (!entry) return;
+        if (entry.id === "search") {
+          openSearchModal(state.source ? "site" : "all");
+        } else if (entry.id === "fav") {
+          state.screen = "favorites";
+          state.index = 0;
+          state.focusZone = "list";
+          render();
+        } else if (entry.id === "style") {
+          openStyleModal();
+        } else {
+          state.railFilter = entry.id;
+          state.screen = "sources";
+          state.index = 0;
+          state.focusZone = "list";
+          render();
         }
       }
 
@@ -1849,35 +2296,48 @@
         }
       }
 
-      // Modals Control (100% TV Remote D-Pad)
+      function openStyleModal() {
+        state.activeModal = "style";
+        state.modalBtnIndex = 0;
+        const opts = document.querySelectorAll("[data-style-opt]");
+        opts.forEach((el) => {
+          const val = el.getAttribute("data-style-opt") || "";
+          const active = (val === `theme:${state.theme}`) || (val === `layout:${state.layout}`);
+          el.classList.toggle("active", active);
+        });
+        document.getElementById("styleOverlay").classList.add("open");
+        updateModalFocus();
+      }
+
       function openConfirmModal(streamObj) {
         state.pendingPlayStream = streamObj;
-        document.getElementById("confirmModalTitle").textContent = "تأكيد تشغيل السيرفر";
+        document.getElementById("confirmModalTitle").textContent = "تأكيد التشغيل";
         document.getElementById("confirmModalBody").textContent =
-          `هل تريد تشغيل سيرفر "${streamObj.server}" (${streamObj.quality || "HD"})؟`;
+          `سيرفر "${streamObj.server}" (${streamObj.quality || "HD"})`;
         state.activeModal = "confirm";
         state.modalBtnIndex = 0;
         document.getElementById("confirmOverlay").classList.add("open");
         updateModalFocus();
       }
 
-      function openStoryModal() {
+      async function openStoryModal() {
         let target = null;
         if (state.screen === "items" || state.screen === "favorites") {
           target = getCurrentList()[state.index];
         } else if (state.screen === "episodes" || state.screen === "servers") {
           target = state.item;
         }
-        if (!target || target.isNextPage) return false;
+        if (!target || target.isNextPage || target.isSiteSearch) return false;
 
         document.getElementById("storyModalTitle").textContent = target.title || "تفاصيل";
         const posterImg = document.getElementById("storyModalPoster");
         posterImg.src = target.poster || state.item?.poster || "";
         posterImg.style.display = posterImg.src ? "block" : "none";
         document.getElementById("storyModalMeta").textContent =
-          [target.genre, target.rating, target.quality].filter(Boolean).join(" • ");
+          [target.year ? `سنة الإنتاج: ${target.year}` : "", target.genre, target.rating, target.quality].filter(Boolean).join(" • ");
+
         const storyBox = document.getElementById("storyModalText");
-        storyBox.textContent = target.story || "لا تتوفر قصة إضافية لهذا العنصر.";
+        storyBox.textContent = target.story || "جاري جلب القصة والمعلومات...";
         storyBox.scrollTop = 0;
 
         const favBtn = document.querySelector("[data-story-btn='fav']");
@@ -1887,41 +2347,74 @@
         state.modalBtnIndex = 1;
         document.getElementById("storyOverlay").classList.add("open");
         updateModalFocus();
+
+        if (!target.story) {
+          const srcObj = target.sourceId ? window.StreamixySources[target.sourceId] : state.source;
+          if (srcObj && typeof srcObj.getDetails === "function") {
+            try {
+              const details = state.detailsCache.get(target.url) || await srcObj.getDetails(target);
+              if (details) {
+                state.detailsCache.set(target.url, details);
+                Object.assign(target, details);
+                document.getElementById("storyModalMeta").textContent =
+                  [target.year ? `سنة الإنتاج: ${target.year}` : "", target.genre, target.rating, target.quality].filter(Boolean).join(" • ");
+                storyBox.textContent = details.story || "لا تتوفر قصة إضافية لهذا العنصر.";
+                if (details.poster && !posterImg.src) {
+                  posterImg.src = details.poster;
+                  posterImg.style.display = "block";
+                }
+              }
+            } catch (_) {
+              storyBox.textContent = "لا تتوفر قصة إضافية لهذا العنصر.";
+            }
+          } else {
+            storyBox.textContent = "لا تتوفر قصة إضافية لهذا العنصر.";
+          }
+        }
         return true;
       }
 
-      function openSearchModal() {
+      function openSearchModal(scope = "all") {
+        state.searchScope = scope;
+        const title = scope === "site" && state.source
+          ? `بحث في ${state.source.shortName}`
+          : "بحث موحد في جميع المواقع";
+
+        // On Android TV, launch native EditText AlertDialog so the TV IME keyboard opens immediately!
+        if (window.AndroidBridge && typeof window.AndroidBridge.openTvSearchInput === "function") {
+          window.AndroidBridge.openTvSearchInput(title, "");
+          return;
+        }
+
         state.activeModal = "search";
         state.modalBtnIndex = 0;
         const input = document.getElementById("searchInput");
         input.value = "";
-        document.getElementById("searchModalTitle").textContent =
-          state.source ? `بحث في ${state.source.shortName}` : "بحث شامل";
+        document.getElementById("searchModalTitle").textContent = title;
         document.getElementById("searchOverlay").classList.add("open");
         updateModalFocus();
         setTimeout(() => input.focus(), 50);
       }
 
-      async function executeSearch() {
-        const q = document.getElementById("searchInput").value.trim();
-        closeModals();
-        if (!q || state.loading) return;
+      async function performSearchQuery(q) {
+        const query = String(q || "").trim();
+        if (!query || state.loading) return;
 
         state.loading = true;
-        showToast(`جاري البحث عن "${q}"...`);
+        showToast(`جاري البحث عن "${query}"...`);
         try {
-          if (state.source && typeof state.source.search === "function") {
-            const results = await state.source.search(q);
-            state.section = { id: "search", title: `بحث: ${q}`, path: "" };
+          if (state.searchScope === "site" && state.source && typeof state.source.search === "function") {
+            const results = await state.source.search(query);
+            state.section = { id: "search", title: `بحث: ${query}`, path: "" };
             state.items = results || [];
             state.screen = "items";
-            state.index = 0;
+            state.index = state.items.length ? 1 : 0;
             state.focusZone = "list";
             render();
           } else {
             const allSources = Object.values(window.StreamixySources || {});
             const tasks = allSources.map((s) =>
-              window.StreamixyUtils.withTimeout(s.search(q), 8500, [])
+              window.StreamixyUtils.withTimeout(s.search(query).catch(() => []), 9000, [])
             );
             const settled = await Promise.allSettled(tasks);
             const merged = [];
@@ -1929,10 +2422,10 @@
               if (r.status === "fulfilled" && Array.isArray(r.value)) merged.push(...r.value);
             }
             state.source = allSources[0];
-            state.section = { id: "search-all", title: `بحث: ${q}`, path: "" };
+            state.section = { id: "search-all", title: `بحث موحد: ${query}`, path: "" };
             state.items = merged;
             state.screen = "items";
-            state.index = 0;
+            state.index = merged.length ? 1 : 0;
             state.focusZone = "list";
             render();
           }
@@ -1941,6 +2434,12 @@
         } finally {
           state.loading = false;
         }
+      }
+
+      function executeSearch() {
+        const q = document.getElementById("searchInput").value.trim();
+        closeModals();
+        performSearchQuery(q);
       }
 
       function openUpdateModal(remoteVersion, currentVersion, message) {
@@ -1970,6 +2469,7 @@
       }
 
       function getModalFocusables() {
+        if (state.activeModal === "style") return Array.from(document.querySelectorAll("[data-style-opt]"));
         if (state.activeModal === "story") return Array.from(document.querySelectorAll("#storyModalActions .modal-btn"));
         if (state.activeModal === "confirm") return Array.from(document.querySelectorAll("#confirmModalActions .modal-btn"));
         if (state.activeModal === "search") return [document.getElementById("searchInput"), ...document.querySelectorAll("#searchModalActions .modal-btn")];
@@ -1985,6 +2485,22 @@
         if (state.modalBtnIndex >= items.length) state.modalBtnIndex = 0;
         items.forEach((el, idx) => el.classList.toggle("focused", idx === state.modalBtnIndex));
         if (items[state.modalBtnIndex]?.tagName === "INPUT") items[state.modalBtnIndex].focus();
+      }
+
+      function applyStyleOpt(val) {
+        if (!val || val === "close") {
+          closeModals();
+          return;
+        }
+        const [kind, mode] = val.split(":");
+        if (kind === "theme") {
+          applyTheme(mode, true);
+          showToast(mode === "transparent" ? "تم تفعيل الخلفية الشفافة جداً" : "تم تفعيل الخلفية السوداء جداً");
+        } else if (kind === "layout") {
+          applyLayout(mode, true);
+          showToast(mode === "horizontal" ? "تم تفعيل التصميم الأفقي" : "تم تفعيل التصميم العمودي");
+        }
+        closeModals();
       }
 
       function handleModalKey(key) {
@@ -2020,19 +2536,18 @@
 
         if (key === "OK") {
           const active = getModalFocusables()[state.modalBtnIndex];
-          if (state.activeModal === "confirm") {
+          if (state.activeModal === "style") {
+            applyStyleOpt(active?.getAttribute("data-style-opt"));
+          } else if (state.activeModal === "confirm") {
             const st = state.pendingPlayStream;
             const act = active?.getAttribute("data-confirm-btn");
             closeModals();
             if (act === "ok" && st) launchChosenStream(st);
+            else if (act === "external" && st) launchExternalPlayer(st);
           } else if (state.activeModal === "search") {
-            if (active?.id === "searchInput") {
-              active.focus();
-            } else if (active?.getAttribute("data-search-btn") === "go") {
-              executeSearch();
-            } else {
-              closeModals();
-            }
+            if (active?.id === "searchInput") active.focus();
+            else if (active?.getAttribute("data-search-btn") === "go") executeSearch();
+            else closeModals();
           } else if (state.activeModal === "update") {
             if (active?.getAttribute("data-update-btn") === "now") {
               closeModals();
@@ -2059,12 +2574,10 @@
       }
 
       window.onTvKey = function (key) {
-        if (state.activeModal) {
-          return handleModalKey(key);
-        }
+        if (state.activeModal) return handleModalKey(key);
 
         if (key === "SEARCH") {
-          openSearchModal();
+          openSearchModal(state.source && (state.screen === "sections" || state.screen === "items") ? "site" : "all");
           return true;
         }
 
@@ -2073,9 +2586,9 @@
         }
 
         if (key === "BACK") {
-          if (state.focusZone === "top") {
+          if (state.focusZone === "top" || state.focusZone === "rail") {
             state.focusZone = "list";
-            render();
+            updateListFocusOnly();
             return true;
           }
           if (goBack()) return true;
@@ -2086,46 +2599,101 @@
         if (state.focusZone === "top") {
           if (key === "DOWN") {
             state.focusZone = "list";
-            render();
+            updateListFocusOnly();
             return true;
           }
-          if (key === "LEFT") {
-            state.topIndex++;
-            renderTopFocus();
-            return true;
-          }
-          if (key === "RIGHT") {
-            state.topIndex--;
-            renderTopFocus();
-            return true;
-          }
-          if (key === "OK") {
-            activateTopButton();
-            return true;
-          }
+          if (key === "LEFT") { state.topIndex++; renderTopFocus(); return true; }
+          if (key === "RIGHT") { state.topIndex--; renderTopFocus(); return true; }
+          if (key === "OK") { activateTopButton(); return true; }
           return true;
         }
 
-        // List Zone Navigation
+        if (state.focusZone === "rail") {
+          if (key === "LEFT") { state.focusZone = "list"; updateListFocusOnly(); return true; }
+          if (key === "UP") {
+            if (state.railIndex <= 0) {
+              state.focusZone = "top";
+              updateListFocusOnly();
+            } else {
+              state.railIndex--;
+              renderRailFocus();
+            }
+            return true;
+          }
+          if (key === "DOWN") { state.railIndex++; renderRailFocus(); return true; }
+          if (key === "OK") { activateRailButton(); return true; }
+          return true;
+        }
+
+        // List / Carousel Navigation
+        if (state.layout === "horizontal") {
+          if (key === "UP") {
+            state.focusZone = "top";
+            updateListFocusOnly();
+            return true;
+          }
+          if (key === "DOWN") {
+            if (state.screen === "servers") {
+              const st = getCurrentList()[state.index];
+              if (st) launchExternalPlayer(st);
+            } else if (state.screen === "items" || state.screen === "favorites") {
+              const chosen = getCurrentList()[state.index];
+              if (chosen && !chosen.isNextPage && !chosen.isSiteSearch) {
+                toggleFavorite(chosen);
+                render();
+              }
+            }
+            return true;
+          }
+          if (key === "RIGHT") {
+            if (state.index <= 0) {
+              state.focusZone = "rail";
+              updateListFocusOnly();
+            } else {
+              state.index--;
+              updateListFocusOnly();
+            }
+            return true;
+          }
+          if (key === "LEFT") {
+            state.index++;
+            updateListFocusOnly();
+            return true;
+          }
+          if (key === "OK") {
+            selectCurrent();
+            return true;
+          }
+          return false;
+        }
+
+        // Vertical List Zone Navigation (Instant differential focus updates!)
         if (key === "UP") {
           if (state.index <= 0) {
             state.focusZone = "top";
-            renderTopFocus();
+            updateListFocusOnly();
           } else {
             state.index--;
-            render();
+            updateListFocusOnly();
           }
           return true;
         }
         if (key === "DOWN") {
           state.index++;
-          render();
+          updateListFocusOnly();
           return true;
         }
         if (key === "RIGHT") {
+          if (state.screen === "servers") {
+            const chosen = getCurrentList()[state.index];
+            if (chosen?.url) {
+              launchExternalPlayer(chosen);
+              return true;
+            }
+          }
           if (state.screen === "items" || state.screen === "favorites") {
             const chosen = getCurrentList()[state.index];
-            if (chosen && !chosen.isNextPage) {
+            if (chosen && !chosen.isNextPage && !chosen.isSiteSearch) {
               toggleFavorite(chosen);
               render();
               return true;
@@ -2140,34 +2708,53 @@
         return false;
       };
 
-      window.onAndroidStatus = function (msg) {
-        showToast(msg);
+      window.onTvSearchSubmitted = function (query) {
+        performSearchQuery(query);
       };
 
-      window.onAndroidTheme = function (mode) {
-        applyTheme(mode, false);
+      window.onSourcesAutoUpdated = function (remoteSrcVer, filesList) {
+        if (!Array.isArray(filesList) || !filesList.length) return;
+        let loaded = 0;
+        filesList.forEach((rel) => {
+          const s = document.createElement("script");
+          s.src = `${rel}?t=${Date.now()}_${remoteSrcVer}`;
+          s.onload = () => {
+            loaded++;
+            if (loaded === filesList.length && state.screen === "sources") {
+              render();
+            }
+          };
+          document.body.appendChild(s);
+        });
       };
 
+      window.onAndroidStatus = function (msg) { showToast(msg); };
+      window.onAndroidTheme = function (mode) { applyTheme(mode, false); };
+      window.onAndroidLayout = function (mode) { applyLayout(mode, false); };
       window.onUpdateAvailable = function (remoteVersion, currentVersion, message) {
         openUpdateModal(remoteVersion, currentVersion, message);
       };
 
       // Topbar clicks
-      document.getElementById("btnSearchTop").onclick = () => openSearchModal();
-      document.getElementById("btnThemeTop").onclick = () => applyTheme(state.theme === "dark" ? "transparent" : "dark", true);
-      document.getElementById("btnUpdatesTop").onclick = () => triggerUpdateCheck();
+      document.getElementById("btnSearchTop").onclick = () => openSearchModal("all");
       document.getElementById("btnFavTop").onclick = () => {
         state.focusZone = "list";
         state.screen = "favorites";
         state.index = 0;
         render();
       };
+      document.getElementById("btnThemeTop").onclick = () => openStyleModal();
+      document.getElementById("btnUpdatesTop").onclick = () => triggerUpdateCheck();
       document.getElementById("footerBackTrigger").onclick = () => window.onTvKey("BACK");
 
       // Modal button clicks
+      document.querySelectorAll("[data-style-opt]").forEach((el) => {
+        el.onclick = () => applyStyleOpt(el.getAttribute("data-style-opt"));
+      });
       document.querySelector("[data-story-btn='fav']").onclick = () => { state.modalBtnIndex = 0; handleModalKey("OK"); };
       document.querySelector("[data-story-btn='close']").onclick = () => closeModals();
       document.querySelector("[data-confirm-btn='ok']").onclick = () => { state.modalBtnIndex = 0; handleModalKey("OK"); };
+      document.querySelector("[data-confirm-btn='external']").onclick = () => { state.modalBtnIndex = 1; handleModalKey("OK"); };
       document.querySelector("[data-confirm-btn='cancel']").onclick = () => closeModals();
       document.querySelector("[data-search-btn='go']").onclick = () => executeSearch();
       document.querySelector("[data-search-btn='cancel']").onclick = () => closeModals();
@@ -2184,7 +2771,6 @@
         }
       });
 
-      // Browser Keyboard + Long-Press Enter fallback
       let enterTimer = null;
       let enterLongFired = false;
       window.addEventListener("keydown", (e) => {
@@ -2228,13 +2814,12 @@
       if (window.AndroidBridge && typeof window.AndroidBridge.getAppVersion === "function") {
         try {
           const ver = window.AndroidBridge.getAppVersion();
-          if (ver) {
-            document.getElementById("versionLabel").textContent = `النسخة ${ver}`;
-          }
+          if (ver) document.getElementById("versionLabel").textContent = `النسخة ${ver}`;
         } catch (_) {}
       }
 
       applyTheme(state.theme, false);
+      applyLayout(state.layout, false);
       updateClock();
       setInterval(updateClock, 30000);
       render();

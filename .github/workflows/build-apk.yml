@@ -1,9 +1,12 @@
-name: Build OEMixy Release APK
+name: Build & Release OEMixy APK
 
 on:
   push:
     branches: ["main"]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -28,7 +31,7 @@ jobs:
         run: |
           gradle assembleRelease --stacktrace --no-daemon
           mkdir -p dist-apk
-          cp app/build/outputs/apk/release/app-release.apk "dist-apk/OEMixy-v9.0.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist-apk/OEMixy-v10.0.apk"
           ls -lh dist-apk/
 
       - name: Upload OEMixy APK Artifact
@@ -36,3 +39,13 @@ jobs:
         with:
           name: OEMixy-Release-APK
           path: dist-apk/OEMixy-*.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v10.0-r${{ github.run_number }}"
+          name: "OEMixy v10.0"
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: dist-apk/OEMixy-v10.0.apk

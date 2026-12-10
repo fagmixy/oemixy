@@ -4,8 +4,8 @@ plugins {
     id("com.android.application")
 }
 
-val appVersionCode = 9
-val appVersionName = "9.0"
+val appVersionCode = 10
+val appVersionName = "10.0"
 
 android {
     namespace = "com.streamixy.app"
@@ -90,4 +90,13 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
+
+    constraints {
+        implementation("androidx.activity:activity:1.10.1")
+        implementation("androidx.activity:activity-ktx:1.10.1")
+        implementation("androidx.fragment:fragment:1.5.7")
+        implementation("androidx.exifinterface:exifinterface:1.3.7")
+        implementation("com.google.guava:guava:33.6.0-android")
+        implementation("com.squareup.okio:okio:3.12.0")
+    }
 }

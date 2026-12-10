@@ -1,12 +1,12 @@
 {
   "name": "oemixy",
   "private": true,
-  "version": "9.0.0",
+  "version": "10.0.0",
   "type": "module",
   "scripts": {
     "dev": "node dev-server.mjs",
     "start": "node dev-server.mjs",
-    "build": "node -e \"import('fs').then(fs=>{['app/src/main/assets/index.html','app/src/main/assets/oemixy-mark.png','app/src/main/assets/sources/akwam.js','app/src/main/assets/sources/faselhd.js','app/src/main/assets/sources/arabseed.js','app/src/main/assets/sources/aflamfree.js','app/src/main/assets/sources/topcinema.js','app/src/main/assets/sources/tuktukcinema.js','app/src/main/assets/sources/egydead.js','app/src/main/assets/sources/cimanow.js'].forEach(f=>{if(!fs.existsSync(f))process.exit(1)});console.log('OEMixy assets verified');})\"",
+    "build": "node -e \"import('fs').then(fs=>{const files=['app/src/main/assets/index.html','app/src/main/assets/oemixy-mark.png','faselhd','akwam','arabseed','aflamfree','topcinema','tuktukcinema','egydead','cimanow','wecima','movizland','cimalina','cinamana','aflamtop','fivetv','witanime','anime3rb','anime4up','shahiidanime','animezid','themoviebox','showbox','linkbox','beinmatch'].map(x=>x.includes('/')?x:'app/src/main/assets/sources/'+x+'.js');files.forEach(f=>{if(!fs.existsSync(f))process.exit(1)});console.log('OEMixy assets verified ('+files.length+')');})\"",
     "lint": "node --check dev-server.mjs"
   }
 }

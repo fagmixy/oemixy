@@ -53,7 +53,8 @@
         img?.getAttribute("data-src") || img?.getAttribute("data-lazy-src") || img?.getAttribute("src"),
         baseUrl
       );
-      const quality = U().cleanText(card.querySelector(".quality, .ribbon")?.textContent || "");
+      const quality = U().extractQuality(card.querySelector(".quality, .ribbon")?.textContent || "") || U().cleanText(card.querySelector(".quality, .ribbon")?.textContent || "");
+      const year = U().extractYear(title, card.textContent || "");
       const isSeries = /مسلسل|حلقة|موسم/i.test(title) || /\/series\//i.test(href);
 
       items.push({
@@ -61,6 +62,7 @@
         sourceId: "aflamfree",
         type: isSeries ? "series" : "movie",
         title,
+        year,
         url: href,
         poster,
         rating: "",

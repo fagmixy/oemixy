@@ -1,16 +1,32 @@
 {
   "app": "OEMixy",
-  "version": 9,
+  "version": 10,
+  "sourcesVersion": 10,
   "files": [
     "index.html",
     "oemixy-mark.png",
-    "sources/akwam.js",
     "sources/faselhd.js",
+    "sources/akwam.js",
     "sources/arabseed.js",
     "sources/aflamfree.js",
     "sources/topcinema.js",
     "sources/tuktukcinema.js",
     "sources/egydead.js",
-    "sources/cimanow.js"
+    "sources/cimanow.js",
+    "sources/wecima.js",
+    "sources/movizland.js",
+    "sources/cimalina.js",
+    "sources/cinamana.js",
+    "sources/aflamtop.js",
+    "sources/fivetv.js",
+    "sources/witanime.js",
+    "sources/anime3rb.js",
+    "sources/anime4up.js",
+    "sources/shahiidanime.js",
+    "sources/animezid.js",
+    "sources/themoviebox.js",
+    "sources/showbox.js",
+    "sources/linkbox.js",
+    "sources/beinmatch.js"
   ]
 }

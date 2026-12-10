@@ -83,8 +83,9 @@
         img?.getAttribute("data-src") || img?.getAttribute("data-lazy-src") || img?.getAttribute("src"),
         baseUrl
       );
-      const quality = U().cleanText(card.querySelector(".quality, .ql, .ribbon")?.textContent || "");
+      const quality = U().extractQuality(card.querySelector(".quality, .ql, .ribbon")?.textContent || "") || U().cleanText(card.querySelector(".quality, .ql, .ribbon")?.textContent || "");
       const genre = U().cleanText(card.querySelector(".genre, .category")?.textContent || "");
+      const year = U().extractYear(title, card.textContent || "");
       const isSeries = /\/(series|selary|episode|show)\/|مسلسل|حلقة/i.test(href + " " + title);
 
       items.push({
@@ -92,6 +93,7 @@
         sourceId: "arabseed",
         type: isSeries ? "series" : "movie",
         title,
+        year,
         url: href,
         poster,
         rating: "",

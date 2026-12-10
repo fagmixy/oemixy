@@ -83,8 +83,9 @@
         img?.getAttribute("data-src") || img?.getAttribute("src"),
         baseUrl
       );
-      const quality = U().cleanText(card.querySelector(".ribbon, .quality")?.textContent || "");
+      const quality = U().extractQuality(card.querySelector(".ribbon, .quality")?.textContent || "") || U().cleanText(card.querySelector(".ribbon, .quality")?.textContent || "");
       const rating = U().cleanText(card.querySelector(".imdb, .rate")?.textContent || "");
+      const year = U().extractYear(title, card.textContent || "");
       const isSeries = /\/(series|season|episode)\/|مسلسل|موسم|حلقة/i.test(href + " " + title);
 
       items.push({
@@ -92,6 +93,7 @@
         sourceId: "topcinema",
         type: isSeries ? "series" : "movie",
         title,
+        year,
         url: href,
         poster,
         rating: rating ? `${rating} ★` : "",

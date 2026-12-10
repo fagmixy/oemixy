@@ -17,9 +17,10 @@ class UpdateManager(private val context: Context) {
         private const val MANIFEST_URL = "$BASE_RAW_URL/manifest.json"
         private const val PREFS_NAME = "oemixy_ota_prefs"
         private const val KEY_VERSION = "installed_version"
+        private const val KEY_SOURCES_VERSION = "installed_sources_version"
     }
 
-    private val otaDir: File
+    val otaDir: File
         get() = File(context.filesDir, "oemixy_ota").apply {
             if (!exists()) mkdirs()
         }
@@ -31,6 +32,7 @@ class UpdateManager(private val context: Context) {
     private fun reconcileApkVersion() {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val stored = prefs.getInt(KEY_VERSION, 0)
+        val storedSrc = prefs.getInt(KEY_SOURCES_VERSION, 0)
         val apkCode = BuildConfig.VERSION_CODE
         if (apkCode > stored) {
             runCatching {
@@ -39,12 +41,30 @@ class UpdateManager(private val context: Context) {
                 val legacyDir = File(context.filesDir, "streamixy_ota")
                 if (legacyDir.exists()) legacyDir.deleteRecursively()
             }
-            prefs.edit().putInt(KEY_VERSION, apkCode).apply()
+            prefs.edit()
+                .putInt(KEY_VERSION, apkCode)
+                .putInt(KEY_SOURCES_VERSION, maxOf(apkCode, storedSrc))
+                .apply()
         }
     }
 
-    fun getLocalEntryFile(): File {
-        return File(otaDir, "index.html")
+    fun getLocalEntryFile(): File = File(otaDir, "index.html")
+
+    fun getOverriddenAssetFile(relPath: String): File? {
+        val clean = relPath.trim().removePrefix("/")
+        if (clean.isBlank() || clean.contains("..")) return null
+        val f = File(otaDir, clean)
+        return if (f.exists() && f.isFile && f.length() > 120L) f else null
+    }
+
+    fun listInstalledSourceFiles(): List<String> {
+        val srcDir = File(otaDir, "sources")
+        if (!srcDir.exists() || !srcDir.isDirectory) return emptyList()
+        return srcDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".js") && it.length() > 80L }
+            ?.map { "sources/${it.name}" }
+            ?.sorted()
+            ?: emptyList()
     }
 
     fun hasLocalOta(): Boolean {
@@ -53,23 +73,37 @@ class UpdateManager(private val context: Context) {
     }
 
     fun getInstalledVersion(): Int {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getInt(KEY_VERSION, 0)
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_VERSION, 0)
     }
 
     fun getEffectiveVersion(): Int {
         return maxOf(BuildConfig.VERSION_CODE, getInstalledVersion())
     }
 
+    fun getEffectiveSourcesVersion(): Int {
+        val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_SOURCES_VERSION, 0)
+        return maxOf(BuildConfig.VERSION_CODE, stored)
+    }
+
     private fun saveInstalledVersion(version: Int) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putInt(KEY_VERSION, version).apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_VERSION, version).apply()
+    }
+
+    private fun saveInstalledSourcesVersion(version: Int) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_SOURCES_VERSION, version).apply()
     }
 
     data class UpdateCheckInfo(
-        val available: Boolean,
-        val remoteVersion: Int,
-        val currentVersion: Int,
+        val appUpdateAvailable: Boolean,
+        val remoteAppVersion: Int,
+        val currentAppVersion: Int,
+        val sourcesUpdatedSilently: Boolean,
+        val remoteSourcesVersion: Int,
+        val updatedSourceFiles: List<String>,
         val message: String
     )
 
@@ -79,41 +113,109 @@ class UpdateManager(private val context: Context) {
         val message: String
     )
 
-    suspend fun checkForUpdateAvailability(): UpdateCheckInfo =
-        withContext(Dispatchers.IO) {
-            val currentVersion = getEffectiveVersion()
-            try {
-                val bust = System.currentTimeMillis()
-                val raw = downloadBytes("$MANIFEST_URL?t=$bust")
-                    ?: return@withContext UpdateCheckInfo(
-                        available = false,
-                        remoteVersion = currentVersion,
-                        currentVersion = currentVersion,
-                        message = "تعذر التحقق من التحديثات"
-                    )
+    /**
+     * Split-channel OTA check on startup:
+     * 1. If remote "sourcesVersion" > local sourcesVersion (new sites or scraper fixes on GitHub),
+     *    download and apply all sources JS files silently in background without showing a modal!
+     * 2. If remote "version" (app/UI version) > local version, notify JS to show the update modal.
+     */
+    suspend fun checkStartupUpdates(): UpdateCheckInfo = withContext(Dispatchers.IO) {
+        val currentAppVer = getEffectiveVersion()
+        val currentSrcVer = getEffectiveSourcesVersion()
+        try {
+            val bust = System.currentTimeMillis()
+            val raw = downloadBytes("$MANIFEST_URL?t=$bust")
+                ?: return@withContext UpdateCheckInfo(
+                    appUpdateAvailable = false,
+                    remoteAppVersion = currentAppVer,
+                    currentAppVersion = currentAppVer,
+                    sourcesUpdatedSilently = false,
+                    remoteSourcesVersion = currentSrcVer,
+                    updatedSourceFiles = emptyList(),
+                    message = "OEMixy محدث (v$currentAppVer)"
+                )
 
-                val manifestJson = JSONObject(raw.toString(Charsets.UTF_8))
-                val remoteVersion = manifestJson.optInt("version", currentVersion)
-                val hasUpdate = remoteVersion > currentVersion
-                UpdateCheckInfo(
-                    available = hasUpdate,
-                    remoteVersion = remoteVersion,
-                    currentVersion = currentVersion,
-                    message = if (hasUpdate) {
-                        "يتوفر تحديث جديد لـ OEMixy (v$remoteVersion) — اضغط تحديث الآن"
-                    } else {
-                        "OEMixy محدث (v$currentVersion)"
+            val manifestJson = JSONObject(raw.toString(Charsets.UTF_8))
+            val remoteAppVer = manifestJson.optInt("version", currentAppVer)
+            val remoteSrcVer = manifestJson.optInt("sourcesVersion", remoteAppVer)
+
+            var sourcesSynced = false
+            val syncedFiles = mutableListOf<String>()
+
+            // Silent auto-update for sites/sources when remote sourcesVersion is newer
+            // (and app version didn't jump ahead requiring full index.html replacement)
+            if (remoteSrcVer > currentSrcVer && remoteAppVer <= currentAppVer) {
+                val filesArray = manifestJson.optJSONArray("files") ?: JSONArray()
+                val sourcePaths = mutableListOf<String>()
+                for (i in 0 until filesArray.length()) {
+                    val p = filesArray.optString(i, "").trim().removePrefix("/")
+                    if (p.startsWith("sources/") && p.endsWith(".js") && !p.contains("..")) {
+                        sourcePaths.add(p)
                     }
-                )
-            } catch (_: Exception) {
-                UpdateCheckInfo(
-                    available = false,
-                    remoteVersion = currentVersion,
-                    currentVersion = currentVersion,
-                    message = "تعذر التحقق من التحديثات"
-                )
+                }
+                if (sourcePaths.isNotEmpty()) {
+                    val stagingSources = File(context.filesDir, "oemixy_src_staging")
+                    if (stagingSources.exists()) stagingSources.deleteRecursively()
+                    stagingSources.mkdirs()
+
+                    var allOk = true
+                    for ((idx, relPath) in sourcePaths.withIndex()) {
+                        val assetUrl = "$BASE_RAW_URL/app/src/main/assets/$relPath?t=${bust}_$idx"
+                        val rootUrl = "$BASE_RAW_URL/$relPath?t=${bust}_$idx"
+                        val bytes = downloadBytes(assetUrl) ?: downloadBytes(rootUrl)
+                        if (bytes == null || bytes.isEmpty()) {
+                            allOk = false
+                            break
+                        }
+                        val out = File(stagingSources, relPath)
+                        out.parentFile?.mkdirs()
+                        out.writeBytes(bytes)
+                    }
+
+                    if (allOk) {
+                        val liveSources = File(otaDir, "sources")
+                        if (liveSources.exists()) liveSources.deleteRecursively()
+                        liveSources.mkdirs()
+                        val stagedSrcDir = File(stagingSources, "sources")
+                        stagedSrcDir.listFiles()?.forEach { f ->
+                            if (f.isFile) {
+                                f.copyTo(File(liveSources, f.name), overwrite = true)
+                                syncedFiles.add("sources/${f.name}")
+                            }
+                        }
+                        saveInstalledSourcesVersion(remoteSrcVer)
+                        sourcesSynced = true
+                    }
+                    runCatching { stagingSources.deleteRecursively() }
+                }
             }
+
+            val hasAppUpdate = remoteAppVer > currentAppVer
+            UpdateCheckInfo(
+                appUpdateAvailable = hasAppUpdate,
+                remoteAppVersion = remoteAppVer,
+                currentAppVersion = currentAppVer,
+                sourcesUpdatedSilently = sourcesSynced,
+                remoteSourcesVersion = remoteSrcVer,
+                updatedSourceFiles = syncedFiles,
+                message = when {
+                    hasAppUpdate -> "يتوفر تحديث جديد لتطبيق OEMixy (v$remoteAppVer) — اضغط تحديث الآن"
+                    sourcesSynced -> "تم تحديث المواقع والأقسام تلقائياً ✓"
+                    else -> "OEMixy محدث (v$currentAppVer)"
+                }
+            )
+        } catch (_: Exception) {
+            UpdateCheckInfo(
+                appUpdateAvailable = false,
+                remoteAppVersion = currentAppVer,
+                currentAppVersion = currentAppVer,
+                sourcesUpdatedSilently = false,
+                remoteSourcesVersion = currentSrcVer,
+                updatedSourceFiles = emptyList(),
+                message = "OEMixy v$currentAppVer"
+            )
         }
+    }
 
     suspend fun checkAndApplyUpdate(force: Boolean = false): UpdateResult =
         withContext(Dispatchers.IO) {
@@ -130,8 +232,9 @@ class UpdateManager(private val context: Context) {
 
                 val manifestJson = JSONObject(manifestBytes.toString(Charsets.UTF_8))
                 val remoteVersion = manifestJson.optInt("version", currentVersion)
+                val remoteSrcVersion = manifestJson.optInt("sourcesVersion", remoteVersion)
 
-                if (!force && remoteVersion <= currentVersion) {
+                if (!force && remoteVersion <= currentVersion && remoteSrcVersion <= getEffectiveSourcesVersion()) {
                     return@withContext UpdateResult(
                         updated = false,
                         version = currentVersion,
@@ -184,10 +287,11 @@ class UpdateManager(private val context: Context) {
                 stagingDir.deleteRecursively()
 
                 saveInstalledVersion(remoteVersion)
+                saveInstalledSourcesVersion(remoteSrcVersion)
                 UpdateResult(
                     updated = true,
                     version = remoteVersion,
-                    message = "تم تحديث OEMixy إلى النسخة v$remoteVersion"
+                    message = "تم تحديث OEMixy والمواقع إلى v$remoteVersion ✓"
                 )
             } catch (e: Exception) {
                 runCatching { if (stagingDir.exists()) stagingDir.deleteRecursively() }
