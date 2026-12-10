@@ -21,6 +21,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -130,6 +131,13 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         buildUi()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                handleBackAction()
+            }
+        })
+
         startStream(currentUrl, currentHeaders, allowResume = true)
     }
 
@@ -763,11 +771,8 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (errorOverlay.visibility == View.VISIBLE) {
-            if (event.action == KeyEvent.ACTION_DOWN &&
-                (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE)
-            ) {
-                releasePlayer()
-                finish()
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                handleBackAction()
                 return true
             }
             return super.dispatchKeyEvent(event)
@@ -838,22 +843,31 @@ class PlayerActivity : AppCompatActivity() {
                     scheduleHideTopOverlay()
                     return true
                 }
-                KeyEvent.KEYCODE_BACK,
                 KeyEvent.KEYCODE_ESCAPE -> {
-                    if (topFocused || topOverlay.visibility == View.VISIBLE || playerView.isControllerFullyVisible) {
-                        topOverlay.visibility = View.GONE
-                        playerView.hideController()
-                        playerView.requestFocus()
-                        return true
-                    }
-                    saveResumePosition()
-                    releasePlayer()
-                    finish()
+                    handleBackAction()
                     return true
                 }
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun handleBackAction() {
+        if (errorOverlay.visibility == View.VISIBLE) {
+            releasePlayer()
+            finish()
+            return
+        }
+        val topFocused = hasFocusInside(topOverlay)
+        if (topFocused || topOverlay.visibility == View.VISIBLE || playerView.isControllerFullyVisible) {
+            topOverlay.visibility = View.GONE
+            playerView.hideController()
+            playerView.requestFocus()
+            return
+        }
+        saveResumePosition()
+        releasePlayer()
+        finish()
     }
 
     private fun hideSystemBars() {

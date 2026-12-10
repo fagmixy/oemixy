@@ -27,6 +27,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CompletableDeferred
@@ -188,6 +189,13 @@ class MainActivity : AppCompatActivity() {
         )
 
         setContentView(rootContainer)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                handleBackAction()
+            }
+        })
+
         loadEntryPage()
     }
 
@@ -440,17 +448,26 @@ class MainActivity : AppCompatActivity() {
                     sendTvKey("SEARCH") {}
                     return true
                 }
-                KeyEvent.KEYCODE_BACK,
                 KeyEvent.KEYCODE_ESCAPE -> {
-                    sendTvKey("BACK") {
-                        finishAndRemoveTask()
-                    }
+                    handleBackAction()
                     return true
                 }
             }
         }
 
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun handleBackAction() {
+        if (cfOverlay.visibility == View.VISIBLE) {
+            hideCfOverlay()
+            activeCfDeferred?.complete(null)
+            activeCfDeferred = null
+            return
+        }
+        sendTvKey("BACK") {
+            finishAndRemoveTask()
+        }
     }
 
     private fun handleCfOverlayKey(event: KeyEvent): Boolean {
@@ -462,8 +479,7 @@ class MainActivity : AppCompatActivity() {
                 code == KeyEvent.KEYCODE_DPAD_LEFT ||
                 code == KeyEvent.KEYCODE_DPAD_RIGHT ||
                 code == KeyEvent.KEYCODE_DPAD_CENTER ||
-                code == KeyEvent.KEYCODE_ENTER ||
-                code == KeyEvent.KEYCODE_BACK
+                code == KeyEvent.KEYCODE_ENTER
         }
 
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
@@ -495,11 +511,8 @@ class MainActivity : AppCompatActivity() {
                 simulateWebTouchClick(virtualCursorView.cursorX, virtualCursorView.cursorY)
                 true
             }
-            KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_ESCAPE -> {
-                hideCfOverlay()
-                activeCfDeferred?.complete(null)
-                activeCfDeferred = null
+                handleBackAction()
                 true
             }
             else -> super.dispatchKeyEvent(event)
