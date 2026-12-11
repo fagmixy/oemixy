@@ -51,6 +51,12 @@ android {
             keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: "oemixy"
             keyPassword = System.getenv("RELEASE_KEY_PASS") ?: "oemixy2026"
         }
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
@@ -64,6 +70,7 @@ android {
         }
         debug {
             applicationIdSuffix = ""
+            signingConfig = signingConfigs.getByName("debugConfig")
         }
     }
 
