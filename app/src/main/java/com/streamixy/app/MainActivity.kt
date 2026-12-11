@@ -60,16 +60,13 @@ import javax.net.ssl.X509TrustManager
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val DESKTOP_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private const val PREFS_UI = "oemixy_ui_prefs"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_LAYOUT = "layout_mode"
         private const val PREFS_CF = "oemixy_cf_prefs"
-        private const val CF_TTL_MS = 24L * 60L * 60L * 1000L // 24 hours
+        private const val CF_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
         private const val LONG_PRESS_MS = 500L
 
-        private const val FASEL_COOKIE_VALUE = "c90b8d327537abd85965b485cc3d77fe545b7dee"
         private const val FEBBOX_UI_TOKEN =
             "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3OTY1MDgwODYsIm5iZiI6MTc5NjUwODA4NiwiZXhwIjoxODI3NjEyMTA2LCJkYXRhIjp7InVpZCI6NTYxNzYzLCJ0b2tlbiI6IjY0NzlhNWI2ZmY4NzcxZjU2MTc5Y2M3ODRmODIxYjU0In19.-hseuaePXNENEhZX2EfUwvILeOG6Etf1Tx1uHnppF7k"
     }
@@ -77,8 +74,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var updateManager: UpdateManager
+    private lateinit var browserUa: String
 
-    // Compact Floating Cloudflare WebView + TV Remote D-Pad Virtual Cursor + Auto-Click
+    // Cloudflare WebView + TV Remote D-Pad Virtual Cursor (kept enabled)
     private lateinit var cfOverlay: FrameLayout
     private lateinit var cfHintLabel: TextView
     private lateinit var challengeWebView: WebView
@@ -120,6 +118,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         updateManager = UpdateManager(this)
+        browserUa = try {
+            WebSettings.getDefaultUserAgent(this)
+        } catch (_: Exception) {
+            "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        }
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
@@ -156,7 +159,7 @@ class MainActivity : AppCompatActivity() {
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = DESKTOP_UA
+                userAgentString = browserUa
             }
 
             cookieManager.setAcceptThirdPartyCookies(this, true)
@@ -252,21 +255,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun seedDefaultSiteCookies(cm: CookieManager) {
         runCatching {
-            val faselDomains = listOf(
-                "https://www.faselhd.cc",
-                "https://faselhd.cc",
-                "https://faselhd.club",
-                "https://www.faselhd.club"
-            )
-            for (dom in faselDomains) {
-                val existing = cm.getCookie(dom).orEmpty()
-                if (!existing.contains("cf_clearance") && !existing.contains(FASEL_COOKIE_VALUE)) {
-                    cm.setCookie(dom, "cf_clearance=$FASEL_COOKIE_VALUE; path=/")
-                }
-                if (!existing.contains("fasel_session=")) {
-                    cm.setCookie(dom, "fasel_session=$FASEL_COOKIE_VALUE; path=/")
-                }
-            }
             cm.setCookie("https://www.febbox.com", "ui=$FEBBOX_UI_TOKEN; path=/")
             cm.setCookie("https://febbox.com", "ui=$FEBBOX_UI_TOKEN; path=/")
             cm.flush()
@@ -277,12 +265,12 @@ class MainActivity : AppCompatActivity() {
     private fun setupChallengeOverlay(cookieManager: CookieManager) {
         cfOverlay = FrameLayout(this).apply {
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#B8030508"))
+            setBackgroundColor(Color.parseColor("#E6030508"))
             isClickable = true
         }
 
-        val cardWidth = (resources.displayMetrics.widthPixels * 0.56f).toInt().coerceIn(dp(440), dp(680))
-        val cardHeight = (resources.displayMetrics.heightPixels * 0.58f).toInt().coerceIn(dp(290), dp(420))
+        val cardWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt().coerceIn(dp(560), dp(920))
+        val cardHeight = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceIn(dp(380), dp(620))
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -296,7 +284,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         cfHintLabel = TextView(this).apply {
-            text = "التحقق الأمني التلقائي • جاري التخطي أو حرّك المؤشر واضغط OK"
+            text = "التحقق من حماية الموقع • حرّك المؤشر بالأسهم واضغط OK على زر الإثبات (BACK للإلغاء)"
             setTextColor(Color.parseColor("#F5B942"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             gravity = Gravity.CENTER
@@ -317,8 +305,10 @@ class MainActivity : AppCompatActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                userAgentString = DESKTOP_UA
-                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                @Suppress("DEPRECATION")
+                databaseEnabled = true
+                userAgentString = browserUa
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 useWideViewPort = true
                 loadWithOverviewMode = true
             }
@@ -381,7 +371,7 @@ class MainActivity : AppCompatActivity() {
         editor.apply()
     }
 
-    private fun isHostSolvedToday(urlStr: String): Boolean {
+    private fun isHostSolvedRecently(urlStr: String): Boolean {
         val prefs = getSharedPreferences(PREFS_CF, Context.MODE_PRIVATE)
         val root = rootHostKey(urlStr)
         val exact = exactHostKey(urlStr)
@@ -587,7 +577,7 @@ class MainActivity : AppCompatActivity() {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
 
         cfMoveStreak = if (event.repeatCount > 0) (cfMoveStreak + 1).coerceAtMost(8) else 0
-        val step = 22f + cfMoveStreak * 7f
+        val step = 24f + cfMoveStreak * 8f
 
         return when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> {
@@ -625,63 +615,11 @@ class MainActivity : AppCompatActivity() {
         virtualCursorView.triggerClickPulse()
         val downTime = SystemClock.uptimeMillis()
         val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
-        val upEvent = MotionEvent.obtain(downTime, downTime + 45L, MotionEvent.ACTION_UP, x, y, 0)
+        val upEvent = MotionEvent.obtain(downTime, downTime + 55L, MotionEvent.ACTION_UP, x, y, 0)
         challengeWebView.dispatchTouchEvent(downEvent)
         challengeWebView.dispatchTouchEvent(upEvent)
         downEvent.recycle()
         upEvent.recycle()
-    }
-
-    private fun tryAutoTapTurnstile() {
-        val findBoxJs = """
-            (function() {
-                var vw = window.innerWidth || 1;
-                var vh = window.innerHeight || 1;
-                var candidates = document.querySelectorAll(
-                    'iframe[src*="challenges.cloudflare.com"], iframe[title*="Cloudflare"], #challenge-stage iframe, .cf-turnstile iframe, input[type="checkbox"]'
-                );
-                for (var i = 0; i < candidates.length; i++) {
-                    var r = candidates[i].getBoundingClientRect();
-                    if (r && r.width > 12 && r.height > 12) {
-                        return JSON.stringify({
-                            rx: (r.left + Math.min(34, r.width * 0.18)) / vw,
-                            ry: (r.top + r.height * 0.5) / vh
-                        });
-                    }
-                }
-                var stage = document.querySelector('#challenge-stage, .main-content');
-                if (stage) {
-                    var sr = stage.getBoundingClientRect();
-                    if (sr && sr.width > 40 && sr.height > 40) {
-                        return JSON.stringify({
-                            rx: (sr.left + sr.width * 0.22) / vw,
-                            ry: (sr.top + sr.height * 0.45) / vh
-                        });
-                    }
-                }
-                return "";
-            })();
-        """.trimIndent()
-
-        runOnUiThread {
-            challengeWebView.evaluateJavascript(findBoxJs) { raw ->
-                try {
-                    val unquoted = JSONObject("{\"v\":$raw}").optString("v", "")
-                    if (unquoted.isBlank()) return@evaluateJavascript
-                    val coords = JSONObject(unquoted)
-                    val rx = coords.optDouble("rx", 0.35).toFloat().coerceIn(0.05f, 0.95f)
-                    val ry = coords.optDouble("ry", 0.45).toFloat().coerceIn(0.05f, 0.95f)
-                    val w = challengeWebView.width.toFloat()
-                    val h = challengeWebView.height.toFloat()
-                    if (w > 40f && h > 40f) {
-                        val tx = w * rx
-                        val ty = h * ry
-                        virtualCursorView.setCursorPosition(tx, ty)
-                        simulateWebTouchClick(tx, ty)
-                    }
-                } catch (_: Exception) {}
-            }
-        }
     }
 
     private fun hideCfOverlay() {
@@ -701,9 +639,8 @@ class MainActivity : AppCompatActivity() {
             lower.contains("<title>just a moment...</title>") ||
             lower.contains("<title>attention required! | cloudflare</title>") ||
             lower.contains("verify you are human") ||
-            lower.contains("checking your browser") ||
-            lower.contains("ستوب! المخرج عايز كدة")
-        return hasCfMarker && (status == 403 || status == 503 || html.length < 220000)
+            lower.contains("checking your browser")
+        return hasCfMarker && (status == 403 || status == 503 || html.length < 400000)
     }
 
     private suspend fun executeHttpRequest(
@@ -712,7 +649,7 @@ class MainActivity : AppCompatActivity() {
     ): JSONObject = withContext(Dispatchers.IO) {
         val customHeaders = mutableMapOf<String, String>()
         var useWebView = false
-        var timeoutMs = 9500
+        var timeoutMs = 11000
         var postBody: String? = null
         var returnCookies = false
 
@@ -725,7 +662,7 @@ class MainActivity : AppCompatActivity() {
                     val v = obj.optString(k, "")
                     when {
                         k.equals("X-Use-WebView", true) -> useWebView = v == "1" || v.equals("true", true)
-                        k.equals("X-Timeout-Ms", true) -> timeoutMs = v.toIntOrNull()?.coerceIn(2500, 28000) ?: 9500
+                        k.equals("X-Timeout-Ms", true) -> timeoutMs = v.toIntOrNull()?.coerceIn(2500, 30000) ?: 11000
                         k.equals("X-Body", true) -> postBody = v
                         k.equals("X-Return-Cookies", true) -> returnCookies = v == "1" || v.equals("true", true)
                         else -> customHeaders[k] = v
@@ -734,26 +671,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Fast-path: if host was solved in last 24h OR caller explicitly asked for WebView,
-        // load via Chromium WebView so Cloudflare/WAF sees consistent TLS fingerprint + cookies
-        if (useWebView || (postBody == null && isHostSolvedToday(urlStr))) {
+        if (useWebView && postBody == null) {
             val html = solveInWebView(urlStr, customHeaders, interactiveOnChallenge = true)
-            if (!html.isNullOrBlank()) {
-                val cookies = runCatching { CookieManager.getInstance().getCookie(urlStr).orEmpty() }.getOrDefault("")
-                return@withContext JSONObject().apply {
-                    put("ok", true)
-                    put("status", 200)
-                    put("url", urlStr)
-                    put("body", html)
-                    if (returnCookies) put("cookies", cookies)
-                }
-            } else if (useWebView) {
-                return@withContext JSONObject().apply {
-                    put("ok", false)
-                    put("status", 403)
-                    put("url", urlStr)
-                    put("body", "")
-                }
+            val cookies = runCatching { CookieManager.getInstance().getCookie(urlStr).orEmpty() }.getOrDefault("")
+            return@withContext JSONObject().apply {
+                put("ok", !html.isNullOrBlank())
+                put("status", if (!html.isNullOrBlank()) 200 else 403)
+                put("url", urlStr)
+                put("body", html.orEmpty())
+                if (returnCookies) put("cookies", cookies)
             }
         }
 
@@ -778,7 +704,7 @@ class MainActivity : AppCompatActivity() {
                     useCaches = false
                     requestMethod = if (postBody != null && redirects == 0) "POST" else "GET"
 
-                    setRequestProperty("User-Agent", DESKTOP_UA)
+                    setRequestProperty("User-Agent", browserUa)
                     setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                     setRequestProperty("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
 
@@ -806,6 +732,7 @@ class MainActivity : AppCompatActivity() {
                     for (sc in setCookies) {
                         cm.setCookie(currentUrl, sc)
                     }
+                    runCatching { cm.flush() }
                 }
 
                 responseCode = conn.responseCode
@@ -870,43 +797,43 @@ class MainActivity : AppCompatActivity() {
 
         withContext(Dispatchers.Main) {
             activeCfPollJob?.cancel()
+            if (interactiveOnChallenge) {
+                cfOverlay.visibility = View.VISIBLE
+                virtualCursorView.resetToCenter()
+            }
+
             challengeWebView.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     val loadedUrl = url ?: urlStr
                     if (loadedUrl == "about:blank") return
 
-                    // Cancel any prior redirect poller so there's zero duplicate race condition
                     activeCfPollJob?.cancel()
                     activeCfPollJob = lifecycleScope.launch {
-                        delay(350)
-                        for (attempt in 0 until 80) {
+                        delay(400)
+                        for (attempt in 0 until 95) {
                             if (resultDeferred.isCompleted) break
                             val snapshot = readChallengeDom()
                             val readyState = snapshot.first
                             val html = snapshot.second
                             val isCf = isCloudflareChallenge(html, 200)
 
-                            if (!isCf && html.length > 1500 && (readyState == "complete" || attempt > 3)) {
+                            if (!isCf && html.length > 900 && (readyState == "complete" || attempt > 4)) {
                                 markHostSolved(urlStr)
                                 markHostSolved(loadedUrl)
-                                delay(120)
+                                delay(150)
                                 hideCfOverlay()
                                 resultDeferred.complete(html)
                                 break
                             }
 
-                            if (isCf && (attempt == 3 || attempt == 7 || attempt == 12)) {
-                                tryAutoTapTurnstile()
-                            }
-
-                            if (interactiveOnChallenge && isCf && attempt >= 9 && cfOverlay.visibility != View.VISIBLE) {
+                            if (interactiveOnChallenge && isCf && attempt >= 4 && cfOverlay.visibility != View.VISIBLE) {
                                 runOnUiThread {
                                     cfOverlay.visibility = View.VISIBLE
                                     virtualCursorView.resetToCenter()
                                 }
                             }
-                            delay(420)
+                            delay(450)
                         }
                     }
                 }
@@ -927,7 +854,7 @@ class MainActivity : AppCompatActivity() {
             challengeWebView.loadUrl(urlStr, headers)
         }
 
-        val resolved = withTimeoutOrNull(44000L) {
+        val resolved = withTimeoutOrNull(50000L) {
             resultDeferred.await()
         }
 
@@ -1217,14 +1144,6 @@ class MainActivity : AppCompatActivity() {
                 cursorY = (height * 0.46f).coerceAtLeast(50f)
                 invalidate()
             }
-        }
-
-        fun setCursorPosition(x: Float, y: Float) {
-            val maxW = (width - 14f).coerceAtLeast(14f)
-            val maxH = (height - 14f).coerceAtLeast(14f)
-            cursorX = x.coerceIn(14f, maxW)
-            cursorY = y.coerceIn(14f, maxH)
-            invalidate()
         }
 
         fun moveBy(dx: Float, dy: Float): Boolean {
