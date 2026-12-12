@@ -2,11 +2,12 @@
   const HOSTS = [
     "https://tv11.egydead.live/h2",
     "https://tv11.egydead.live",
-    "https://egydead.live"
+    "https://egydead.live",
+    "https://w.egydead.live"
   ];
 
-  const HOST_CACHE_KEY = "oemixy_egydead_host_v2";
-  const SEC_CACHE_KEY = "oemixy_egydead_secs_v2";
+  const HOST_CACHE_KEY = "oemixy_egydead_host_v3";
+  const SEC_CACHE_KEY = "oemixy_egydead_secs_v3";
   const LOGO_SVG = `<svg viewBox="0 0 64 64" width="38" height="38"><rect width="64" height="64" rx="12" fill="#131922"/><path d="M18 18h28v28H18z" fill="none" stroke="#ff3d71" stroke-width="3.5"/><path d="M24 26h16M24 32h12M24 38h16" stroke="#ff3d71" stroke-width="3.5" stroke-linecap="round"/></svg>`;
 
   const DEFAULT_SECTIONS = [
@@ -30,7 +31,7 @@
     { id: "shows", title: "برامج تلفزيونية", path: "/category/%d8%a8%d8%b1%d8%a7%d9%85%d8%ac-%d8%aa%d9%84%d9%81%d8%b2%d9%8a%d9%88%d9%86%d9%8a%d8%a9/" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeBase = (() => {
     try {
       return localStorage.getItem(HOST_CACHE_KEY) || HOSTS[0];
@@ -47,8 +48,8 @@
     return cleanPath ? `${cleanBase}/${cleanPath}` : `${cleanBase}/`;
   }
 
-  async function fetchEd(pathOrUrl, { method = "GET", body = null, headers = {}, forceWebView = false, timeoutMs = 13000 } = {}) {
-    const http = window.StreamixyHttp;
+  async function fetchEd(pathOrUrl, { method = "GET", body = null, headers = {}, forceWebView = false, timeoutMs = 13000, waitSelector = "" } = {}) {
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const bases = isAbs ? [new URL(pathOrUrl).origin] : [activeBase, ...HOSTS.filter((h) => h !== activeBase)];
 
@@ -56,29 +57,47 @@
     for (const base of bases) {
       const target = isAbs ? pathOrUrl : buildEgyUrl(pathOrUrl, base);
       try {
+        const reqHeaders = { Referer: `${base}/`, ...headers };
+        if (waitSelector) reqHeaders["X-Wait-Selector"] = waitSelector;
+
         const res = await http.request(target, {
           method,
           body,
-          useWebView: forceWebView,
+          useWebView: forceWebView && method === "GET",
           timeoutMs,
-          headers: { Referer: `${base}/`, ...headers }
+          headers: reqHeaders
         });
         const html = res?.body || "";
-        const isCf = /cf-chl|just a moment|challenges\.cloudflare|attention required/i.test(html);
-        if (res && res.ok && !isCf && html.length > 900) {
+        const isCf = /cf-chl|just a moment|challenges\.cloudflare|attention required|verify you are human/i.test(html);
+        if (res && res.ok && !isCf && html.length > 700) {
           if (!isAbs) {
             activeBase = base;
             try { localStorage.setItem(HOST_CACHE_KEY, activeBase); } catch (_) {}
           }
           return { html, baseUrl: base, url: res.url || target };
         }
-        if (!forceWebView && method === "GET" && (res?.status === 403 || res?.status === 503 || isCf)) {
+        if (!forceWebView && (res?.status === 403 || res?.status === 503 || isCf || html.length < 700)) {
+          // Ensure WebView clears Cloudflare / captures cookies first
+          const wvHeaders = { Referer: `${base}/` };
+          if (waitSelector) wvHeaders["X-Wait-Selector"] = waitSelector;
           const wv = await http.request(target, {
             useWebView: true,
             timeoutMs: 24000,
-            headers: { Referer: `${base}/` }
+            headers: wvHeaders
           });
-          if (wv && wv.ok && wv.body && wv.body.length > 900 && !/just a moment|cf-chl/i.test(wv.body)) {
+          if (wv && wv.ok && wv.body && wv.body.length > 700 && !/just a moment|cf-chl/i.test(wv.body)) {
+            if (method === "POST" && body) {
+              // Retry POST now that CF cookies are freshly stored in CookieManager
+              const postRetry = await http.request(wv.url || target, {
+                method: "POST",
+                body,
+                timeoutMs: 12000,
+                headers: { Referer: wv.url || target, ...headers }
+              });
+              if (postRetry && postRetry.ok && postRetry.body && postRetry.body.length > 500 && !/cf-chl|just a moment/i.test(postRetry.body)) {
+                return { html: postRetry.body, baseUrl: base, url: postRetry.url || target };
+              }
+            }
             if (!isAbs) {
               activeBase = base;
               try { localStorage.setItem(HOST_CACHE_KEY, activeBase); } catch (_) {}
@@ -94,7 +113,7 @@
   }
 
   function parseCards(doc, baseUrl) {
-    const cards = doc.querySelectorAll(".movieItem, li.movieItem, div.Block--Item, article.MovieBlock, .blockItem, .posts-list li");
+    const cards = doc.querySelectorAll(".movieItem, li.movieItem, div.Block--Item, article.MovieBlock, .blockItem, .posts-list li, .box-item");
     const items = [];
     const seen = new Set();
 
@@ -157,7 +176,6 @@
       out.push({ id: key, title: t, path: rel });
     };
 
-    // Prefer live header navigation from EgyDead first so slugs match 100%, then fallback defaults
     for (const a of doc.querySelectorAll("header nav a[href], .Menu a[href], .main-menu a[href], .sub-menu a[href], nav a[href]")) {
       const href = a.getAttribute("href") || "";
       if (/\/(category|episode|movies|series|season|serie|type|channel)/i.test(href)) {
@@ -168,8 +186,8 @@
     return out;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.egydead = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.egydead = {
     id: "egydead",
     name: "إيجي ديد • EgyDead",
     shortName: "إيجي ديد",
@@ -286,72 +304,130 @@
       const targetUrl = typeof item === "string" ? item : item?.url;
       if (!targetUrl) return [];
 
-      const [postSettled, getSettled] = await Promise.allSettled([
-        fetchEd(targetUrl, {
-          method: "POST",
-          body: "View=1",
-          timeoutMs: 10000,
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            Referer: targetUrl
+      // Step 1: Load item page via WebView first so Cloudflare cookies & real resolved URL are valid
+      let resolvedUrl = targetUrl;
+      const htmlPages = [];
+      try {
+        const getRes = await fetchEd(targetUrl, {
+          forceWebView: true,
+          timeoutMs: 18000,
+          waitSelector: ".serversList li, .WatchServers a, .donwload-list a, form input[name='View']"
+        });
+        resolvedUrl = getRes.url || targetUrl;
+        htmlPages.push(getRes);
+
+        // Inspect if there is a custom View/Watch form or watch link
+        const preDoc = U().parseHtml(getRes.html);
+        const viewForm = preDoc.querySelector("form input[name='View'], form button[name='View']")?.closest("form");
+        const formAction = U().absUrl(viewForm?.getAttribute("action") || resolvedUrl, getRes.baseUrl) || resolvedUrl;
+        const viewVal = preDoc.querySelector("form input[name='View']")?.getAttribute("value") || "1";
+
+        // Build full form body (in case EgyDead includes CSRF/token fields alongside View=1)
+        const formPairs = [`View=${encodeURIComponent(viewVal)}`];
+        if (viewForm) {
+          for (const inp of viewForm.querySelectorAll("input[name]")) {
+            const nm = inp.getAttribute("name");
+            const val = inp.getAttribute("value") || "";
+            if (nm && nm !== "View") formPairs.push(`${encodeURIComponent(nm)}=${encodeURIComponent(val)}`);
           }
-        }),
-        fetchEd(targetUrl, { forceWebView: true, timeoutMs: 13000 })
-      ]);
+        }
+
+        // Step 2: Now run POST View=1 sequentially WITH fresh CF cookies from Step 1
+        try {
+          const postRes = await fetchEd(formAction, {
+            method: "POST",
+            body: formPairs.join("&"),
+            timeoutMs: 12000,
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              Referer: resolvedUrl,
+              Origin: new URL(resolvedUrl).origin
+            }
+          });
+          htmlPages.unshift(postRes);
+        } catch (_) {}
+
+        // If still no serversList found in POST, try WebView auto-submit of View form
+        const combinedPre = htmlPages.map((p) => p.html).join("\n");
+        if (!/serversList|data-link|WatchServers/i.test(combinedPre)) {
+          try {
+            const submitRes = await fetchEd(resolvedUrl, {
+              forceWebView: true,
+              timeoutMs: 16000,
+              headers: {
+                "X-Auto-Submit-View": "1",
+                "X-Wait-Selector": ".serversList li, .donwload-list a"
+              }
+            });
+            htmlPages.unshift(submitRes);
+          } catch (_) {}
+        }
+      } catch (_) {
+        // Fallback direct POST if GET fails
+        try {
+          const postRes = await fetchEd(targetUrl, {
+            method: "POST",
+            body: "View=1",
+            timeoutMs: 12000,
+            headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: targetUrl }
+          });
+          htmlPages.push(postRes);
+        } catch (_) {}
+      }
 
       const tasks = [];
       const seenEmbed = new Set();
 
-      const scanDoc = (html, baseUrl) => {
-        const doc = U().parseHtml(html);
-
-        for (const el of doc.querySelectorAll(".serversList li[data-link], .WatchServers a, .servers a, li[data-link], [data-url]")) {
-          const rawUrl = el.getAttribute("data-link") || el.getAttribute("data-url") || el.getAttribute("href") || "";
-          const u = U().absUrl(rawUrl, baseUrl);
-          if (!u || seenEmbed.has(u) || u.includes("javascript:")) continue;
-          seenEmbed.add(u);
-          const label = U().cleanText(el.textContent || "") || "سيرفر إيجي ديد";
-          const q = U().extractQuality(label) || "HD";
-          tasks.push(
-            U().withTimeout(
-              U().resolveEmbedUrl(u, targetUrl, label, q),
-              6500,
-              [{ server: label, url: u, quality: q, headers: { Referer: targetUrl } }]
-            )
-          );
-        }
-
-        for (const ifr of doc.querySelectorAll("iframe[src], iframe[data-src]")) {
-          const s = U().absUrl(ifr.getAttribute("data-src") || ifr.getAttribute("src") || "", baseUrl);
-          if (!s || seenEmbed.has(s) || s.includes("about:blank")) continue;
-          seenEmbed.add(s);
-          tasks.push(
-            U().withTimeout(
-              U().resolveEmbedUrl(s, targetUrl, "EgyDead Player", "HD"),
-              6500,
-              [{ server: "EgyDead Player", url: s, quality: "HD", headers: { Referer: targetUrl } }]
-            )
-          );
-        }
-
-        for (const dl of doc.querySelectorAll(".donwload-list a[href], .DownloadLinks a[href], .downloads a[href], a.download[href]")) {
-          const u = U().absUrl(dl.getAttribute("href") || "", baseUrl);
-          if (!u || seenEmbed.has(u)) continue;
-          seenEmbed.add(u);
-          const label = U().cleanText(dl.textContent || "") || "رابط تحميل";
-          const q = U().extractQuality(label) || "تحميل";
-          tasks.push(
-            U().withTimeout(
-              U().resolveEmbedUrl(u, targetUrl, `تحميل • ${label}`, q),
-              6000,
-              [{ server: `تحميل • ${label}`, url: u, quality: q, isDownload: true, headers: { Referer: targetUrl } }]
-            )
-          );
-        }
+      const enqueueEmbed = (rawUrl, label, isDownload = false) => {
+        const u = U().absUrl(rawUrl, resolvedUrl);
+        if (!u || seenEmbed.has(u) || /javascript:|about:blank|facebook\.com|twitter\.com|t\.me\//i.test(u)) return;
+        seenEmbed.add(u);
+        const q = U().extractQuality(label) || (isDownload ? "تحميل" : "HD");
+        tasks.push(
+          U().withTimeout(
+            U().resolveEmbedUrl(u, resolvedUrl, label, q).then((resList) => {
+              if (Array.isArray(resList) && resList.length) {
+                return resList.map((r) => ({ ...r, isDownload: r.isDownload || isDownload }));
+              }
+              return [{ server: label, url: u, quality: q, isDownload, headers: { Referer: resolvedUrl } }];
+            }),
+            7000,
+            [{ server: label, url: u, quality: q, isDownload, headers: { Referer: resolvedUrl } }]
+          )
+        );
       };
 
-      if (postSettled.status === "fulfilled") scanDoc(postSettled.value.html, postSettled.value.baseUrl);
-      if (getSettled.status === "fulfilled") scanDoc(getSettled.value.html, getSettled.value.baseUrl);
+      for (const page of htmlPages) {
+        const doc = U().parseHtml(page.html);
+        const base = page.baseUrl || resolvedUrl;
+
+        for (const el of doc.querySelectorAll(
+          ".serversList li[data-link], .serversList li[data-url], .WatchServers a, .watch-servers a, .servers a, ul.servers li, li[data-link], [data-url], [data-embed]"
+        )) {
+          const rawUrl = el.getAttribute("data-link") || el.getAttribute("data-url") || el.getAttribute("data-embed") || el.getAttribute("data-src") || el.getAttribute("href") || "";
+          const label = U().cleanText(el.textContent || el.getAttribute("title") || "") || "سيرفر إيجي ديد";
+          if (rawUrl) enqueueEmbed(U().absUrl(rawUrl, base), label, false);
+        }
+
+        for (const ifr of doc.querySelectorAll("iframe[src], iframe[data-src], .player-embed iframe")) {
+          const s = ifr.getAttribute("data-src") || ifr.getAttribute("src") || "";
+          if (s) enqueueEmbed(U().absUrl(s, base), "EgyDead Player", false);
+        }
+
+        for (const dl of doc.querySelectorAll(
+          ".donwload-list a[href], .DownloadLinks a[href], .downloadsList a[href], .downloads a[href], .downloadLinks a[href], a.download[href], a[href*='/download']"
+        )) {
+          const href = dl.getAttribute("href") || "";
+          const label = U().cleanText(dl.textContent || "") || "رابط تحميل";
+          if (href) enqueueEmbed(U().absUrl(href, base), `تحميل • ${label}`, true);
+        }
+
+        // Script regex fallback for embedded player/data-link arrays
+        const scriptLinks = [...page.html.matchAll(/(?:data-link|embed_url|player_url|iframe\.src)\s*[:=]\s*["']((?:https?:)?\/\/[^"']+)["']/gi)];
+        for (const sm of scriptLinks) {
+          enqueueEmbed(U().absUrl(sm[1], base), "مشغل إيجي ديد", false);
+        }
+      }
 
       const settled = await Promise.allSettled(tasks);
       const out = [];

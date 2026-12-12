@@ -32,12 +32,12 @@
     { id: "shows-doc", title: "وثائقيات", path: "/shows?section=46" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
   let cachedSections = null;
 
   async function fetchHost(pathOrUrl, timeoutMs = 8500) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
 
@@ -228,8 +228,8 @@
     return [];
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.akwam = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.akwam = {
     id: "akwam",
     name: "أكوام • Akwam",
     shortName: "أكوام",

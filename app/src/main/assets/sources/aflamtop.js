@@ -12,13 +12,13 @@
     { id: "dubbed", title: "أفلام مدبلجة", path: "/category/%d8%a7%d9%81%d9%84%d8%a7%d9%85/%d8%a7%d9%81%d9%84%d8%a7%d9%85-%d9%85%d8%af%d8%a8%d9%84%d8%ac%d8%a9/" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
   let cachedSections = null;
 
   async function fetchAt(pathOrUrl, { referer = `${activeHost}/`, timeoutMs = 8500 } = {}) {
     const target = U().absUrl(pathOrUrl, activeHost);
-    const res = await window.StreamixyHttp.request(target, { timeoutMs, headers: { Referer: referer } });
+    const res = await window.OEMixyHttp.request(target, { timeoutMs, headers: { Referer: referer } });
     if (!res || !res.ok || !res.body) throw new Error("تعذر الاتصال بـ Aflam.top");
     return { html: res.body, baseUrl: activeHost, url: res.url || target };
   }
@@ -57,8 +57,8 @@
     return items;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.aflamtop = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.aflamtop = {
     id: "aflamtop",
     name: "أفلام توب • Aflam.top",
     shortName: "أفلام توب",

@@ -9,11 +9,11 @@
     { id: "anime", title: "قائمة الأنمي", path: "/anime/" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
 
   async function fetchSa(pathOrUrl, { method = "GET", body = null, headers = {}, timeoutMs = 9000 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
     let lastErr = null;
@@ -64,8 +64,8 @@
     return items;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.shahiidanime = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.shahiidanime = {
     id: "shahiidanime",
     name: "شهيد أنمي • Shahiid Anime",
     shortName: "شهيد أنمي",

@@ -8,11 +8,11 @@ val appVersionCode = 10
 val appVersionName = "10.0"
 
 android {
-    namespace = "com.streamixy.app"
+    namespace = "com.oemixy.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.streamixy.app"
+        applicationId = "com.oemixy.app"
         minSdk = 23
         targetSdk = 36
         versionCode = appVersionCode

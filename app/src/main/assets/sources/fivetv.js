@@ -1,30 +1,57 @@
 (function () {
-  const HOSTS = ["https://5tv.rest", "https://www.5tv.rest"];
-  const LOGO_SVG = `<svg viewBox="0 0 64 64" width="38" height="38"><rect width="64" height="64" rx="12" fill="#131922"/><rect x="14" y="16" width="36" height="32" rx="8" fill="none" stroke="#10b981" stroke-width="3.5"/><text x="32" y="39" text-anchor="middle" fill="#10b981" font-family="sans-serif" font-weight="900" font-size="20">5TV</text></svg>`;
+  const DEFAULT_HOSTS = ["https://5tv.rest", "https://www.5tv.rest", "https://5tv.pro", "https://5tv.tv"];
+  const LOGO_SVG = `<svg viewBox="0 0 64 64" width="38" height="38"><defs><linearGradient id="ftvG" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#059669"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="#0d1b17" stroke="url(#ftvG)" stroke-width="2.5"/><rect x="13" y="16" width="38" height="32" rx="8" fill="#10b981" fill-opacity="0.14" stroke="#34d399" stroke-width="3"/><text x="32" y="39" text-anchor="middle" fill="#34d399" font-family="sans-serif" font-weight="900" font-size="19">5TV</text></svg>`;
 
   const DEFAULT_SECTIONS = [
-    { id: "new", title: "أحدث الإضافات", path: "/new-rows/" },
-    { id: "movies", title: "أحدث الأفلام", path: "/latest-movies/" },
-    { id: "series", title: "أحدث المسلسلات", path: "/latest-series/" },
-    { id: "episodes", title: "أحدث الحلقات", path: "/latest-episodes/" },
-    { id: "discover", title: "استكشف", path: "/discover/" }
+    { id: "home", title: "1. الرئيسية", path: "/" },
+    { id: "new", title: "2. أحدث الإضافات", path: "/new-rows/" },
+    { id: "movies", title: "3. أحدث الأفلام", path: "/latest-movies/" },
+    { id: "series", title: "4. أحدث المسلسلات", path: "/latest-series/" },
+    { id: "episodes", title: "5. أحدث الحلقات", path: "/latest-episodes/" },
+    { id: "discover", title: "6. استكشف", path: "/discover/" }
   ];
 
-  const U = () => window.StreamixyUtils;
-  let activeHost = HOSTS[0];
+  const U = () => window.OEMixyUtils;
+  let activeHost = DEFAULT_HOSTS[0];
 
-  async function fetch5tv(pathOrUrl, { forceWebView = false, timeoutMs = 10000 } = {}) {
-    const http = window.StreamixyHttp;
+  function getHosts() {
+    return U()?.resolveSourceHosts?.("fivetv", DEFAULT_HOSTS) || DEFAULT_HOSTS;
+  }
+
+  function isBlockedBody(body) {
+    return /cf-chl|just a moment|challenges\.cloudflare|attention required|enable javascript|checking your browser/i.test(String(body || ""));
+  }
+
+  async function fetch5tv(pathOrUrl, { forceWebView = false, timeoutMs = 12000, waitSelector = ".ftv-card, .ftv-poster, article, .card, a[href*='/movie/'], a[href*='/series/']" } = {}) {
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
-    const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
+    const allHosts = getHosts();
+    const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...allHosts.filter((h) => h !== activeHost)];
     let lastErr = null;
     for (const host of hosts) {
       const target = isAbs ? pathOrUrl : U().absUrl(pathOrUrl, host);
       try {
-        const res = await http.request(target, { useWebView: forceWebView, timeoutMs, headers: { Referer: `${host}/` } });
-        if (res && res.ok && res.body) {
+        const res = await http.request(target, {
+          useWebView: forceWebView,
+          timeoutMs,
+          headers: { Referer: `${host}/`, "X-Wait-Selector": waitSelector }
+        });
+        const body = res?.body || "";
+        const isCf = isBlockedBody(body);
+        if (res && res.ok && !isCf && body.length > 600) {
           try { activeHost = new URL(res.url || target).origin; } catch (_) { activeHost = host; }
-          return { html: res.body, baseUrl: activeHost, url: res.url || target };
+          return { html: body, baseUrl: activeHost, url: res.url || target };
+        }
+        if (!forceWebView && (res?.status === 403 || res?.status === 503 || isCf || body.length <= 600)) {
+          const wv = await http.request(target, {
+            useWebView: true,
+            timeoutMs: 22000,
+            headers: { Referer: `${host}/`, "X-Wait-Selector": waitSelector }
+          });
+          if (wv && wv.ok && wv.body && !isBlockedBody(wv.body)) {
+            try { activeHost = new URL(wv.url || host).origin; } catch (_) { activeHost = host; }
+            return { html: wv.body, baseUrl: activeHost, url: wv.url || target };
+          }
         }
       } catch (e) {
         lastErr = e;
@@ -34,21 +61,33 @@
   }
 
   function parseCards(doc, baseUrl) {
-    const cards = doc.querySelectorAll(".ftv-card, .ftv-poster, article.post, .card, .movie-card");
+    const cardEls = doc.querySelectorAll(".ftv-card, .ftv-poster, .poster-card, .movie-card, .card, article.post, article, .swiper-slide, .grid > div");
     const items = [];
     const seen = new Set();
-    for (const card of cards) {
-      const a = card.tagName === "A" ? card : card.querySelector("a[href]");
+
+    const extractFromEl = (card, anchorOverride = null) => {
+      const a = anchorOverride || (card.tagName === "A" ? card : card.querySelector("a[href]"));
       const href = U().absUrl(a?.getAttribute("href") || "", baseUrl);
-      if (!href || seen.has(href) || /\/(category|genre|tag|discover)\/?$/i.test(href)) continue;
+      if (!href || seen.has(href) || /\/(category|genre|tag|discover|page|new-rows|latest-movies|latest-series|latest-episodes)\/?$/i.test(href)) return;
       seen.add(href);
 
       const img = card.querySelector("img");
-      const title = U().cleanText(card.querySelector(".ftv-card-title, h3, h2, .title")?.textContent || a?.getAttribute("title") || img?.getAttribute("alt") || "");
-      if (!title) continue;
-      const poster = U().cleanPoster(img?.getAttribute("data-src") || img?.getAttribute("src"), baseUrl);
+      const bgStyle = card.getAttribute("style") || card.querySelector("[style*='background']")?.getAttribute("style") || "";
+      const bgMatch = bgStyle.match(/url\(['"]?([^'")]+)['"]?\)/i);
+      const title = U().cleanText(
+        card.querySelector(".ftv-card-title, .ftv-title, h3, h2, h4, .title, strong")?.textContent
+        || a?.getAttribute("title")
+        || img?.getAttribute("alt")
+        || a?.textContent
+        || ""
+      );
+      if (!title || title.length < 2) return;
+      const poster = U().cleanPoster(
+        img?.getAttribute("data-src") || img?.getAttribute("data-lazy-src") || img?.getAttribute("src") || (bgMatch && bgMatch[1]),
+        baseUrl
+      );
       const year = U().extractYear(title, card.textContent || "");
-      const isSeries = /\/(series|episode)\/|مسلسل|موسم|حلقة/i.test(href + " " + title);
+      const isSeries = /\/(series|episode|season)\/|مسلسل|موسم|حلقة/i.test(href + " " + title);
       items.push({
         id: href,
         sourceId: "fivetv",
@@ -62,33 +101,82 @@
         genre: isSeries ? "مسلسل" : "فيلم",
         story: ""
       });
+    };
+
+    for (const card of cardEls) extractFromEl(card);
+
+    if (!items.length) {
+      for (const a of doc.querySelectorAll("a[href*='/movie/'], a[href*='/series/'], a[href*='/episode/'], a[href*='/watch/'], a[href*='/show/']")) {
+        if (a.querySelector("img") || (a.textContent && a.textContent.trim().length > 2)) {
+          extractFromEl(a.parentElement || a, a);
+        }
+      }
     }
     return items;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.fivetv = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.fivetv = {
     id: "fivetv",
     name: "فايف تيفي • 5TV",
     shortName: "5TV",
     logo: LOGO_SVG,
+    hosts: DEFAULT_HOSTS,
     desc: "أفلام ومسلسلات وحلقات جديدة • HD",
 
     async getSections() {
-      return DEFAULT_SECTIONS;
+      const out = [];
+      const seen = new Set();
+      const push = (t, h) => {
+        const title = U().cleanText(t);
+        if (!title || title.length < 2 || title.length > 36 || !h || h.startsWith("#")) return;
+        let rel = h;
+        try { rel = new URL(h, activeHost).pathname + new URL(h, activeHost).search; } catch (_) {}
+        const key = rel.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push({ id: key, title, path: rel });
+      };
+      for (const d of DEFAULT_SECTIONS) push(d.title, d.path);
+
+      try {
+        const res = await fetch5tv("/");
+        const doc = U().parseHtml(res.html);
+        for (const a of doc.querySelectorAll("header nav a[href], nav a[href]")) {
+          const href = a.getAttribute("href") || "";
+          if (/\/(movies|series|episodes|new-rows|discover|category|genre)/i.test(href)) {
+            push(a.textContent, href);
+          }
+        }
+      } catch (_) {}
+      return out.length ? out : DEFAULT_SECTIONS;
     },
 
     async getItems(section, page = 1) {
-      const path = section?.path || "/new-rows/";
+      const path = section?.path || "/";
       const target = page > 1 ? `${path.replace(/\/$/, "")}/page/${page}/` : path;
-      const res = await fetch5tv(target);
-      return parseCards(U().parseHtml(res.html), res.baseUrl);
+      let res = await fetch5tv(target);
+      let items = parseCards(U().parseHtml(res.html), res.baseUrl);
+      if (!items.length) {
+        res = await fetch5tv(target, { forceWebView: true, timeoutMs: 22000 });
+        items = parseCards(U().parseHtml(res.html), res.baseUrl);
+      }
+      if (!items.length && path !== "/") {
+        res = await fetch5tv("/", { forceWebView: true, timeoutMs: 22000 });
+        items = parseCards(U().parseHtml(res.html), res.baseUrl);
+      }
+      return items;
     },
 
     async search(query) {
       const q = encodeURIComponent(String(query || "").trim());
-      const res = await fetch5tv(`/?s=${q}`);
-      return parseCards(U().parseHtml(res.html), res.baseUrl);
+      let res = await fetch5tv(`/?s=${q}`);
+      let items = parseCards(U().parseHtml(res.html), res.baseUrl);
+      if (!items.length) {
+        res = await fetch5tv(`/search?q=${q}`, { forceWebView: true, timeoutMs: 20000 });
+        items = parseCards(U().parseHtml(res.html), res.baseUrl);
+      }
+      return items;
     },
 
     async getDetails(item) {
@@ -115,7 +203,11 @@
     async getStreams(item) {
       const targetUrl = typeof item === "string" ? item : item?.url;
       if (!targetUrl) return [];
-      const res = await fetch5tv(targetUrl);
+      const res = await fetch5tv(targetUrl, {
+        forceWebView: true,
+        timeoutMs: 16000,
+        waitSelector: "[data-server-url], [data-url], [data-src], iframe[src]"
+      });
       const doc = U().parseHtml(res.html);
 
       const tasks = [];
@@ -125,11 +217,18 @@
         if (!u || seen.has(u) || u.includes("about:blank")) return;
         seen.add(u);
         const q = U().extractQuality(label) || (isDownload ? "تحميل" : "HD");
-        tasks.push(U().withTimeout(U().resolveEmbedUrl(u, targetUrl, label, q), 6500, [{ server: label, url: u, quality: q, isDownload, headers: { Referer: targetUrl } }]));
+        const fallback = [{ server: label, url: u, quality: q, isDownload, headers: { Referer: targetUrl } }];
+        tasks.push(
+          U().withTimeout(
+            U().resolveEmbedUrl(u, targetUrl, label, q).then((arr) => (Array.isArray(arr) && arr.length ? arr : fallback)),
+            6500,
+            fallback
+          )
+        );
       };
 
-      for (const el of doc.querySelectorAll("[data-server-url], [data-url], iframe[src]")) {
-        const u = el.getAttribute("data-server-url") || el.getAttribute("data-url") || el.getAttribute("src");
+      for (const el of doc.querySelectorAll("[data-server-url], [data-url], [data-src], [data-embed], iframe[src]")) {
+        const u = el.getAttribute("data-server-url") || el.getAttribute("data-url") || el.getAttribute("data-src") || el.getAttribute("data-embed") || el.getAttribute("src");
         if (u) add(u, U().cleanText(el.textContent || "") || "5TV Server");
       }
       for (const a of doc.querySelectorAll(".ftv-downloads a[href], a.download[href]")) {

@@ -43,7 +43,7 @@
     { id: "tvshows-top-views", title: "أعلى البرامج مشاهدة", path: "/tvshows_top_views" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
 
   function loadStickyHost() {
     try {
@@ -73,7 +73,7 @@
   }
 
   async function fetchFasel(pathOrUrl, { forceWebView = false, timeoutMs = 12000 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
 
@@ -245,8 +245,8 @@
     return out;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.faselhd = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.faselhd = {
     id: "faselhd",
     name: "فاصل إعلاني • FaselHD",
     shortName: "فاصل إعلاني",

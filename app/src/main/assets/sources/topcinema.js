@@ -25,12 +25,12 @@
     { id: "anime-full", title: "أنمي برابط واحد", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%a7%d9%86%d9%85%d9%8a/?key=fullPack" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
   let cachedSections = null;
 
   async function fetchTc(pathOrUrl, { method = "GET", body = null, headers = {}, timeoutMs = 8500 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
 
@@ -132,8 +132,8 @@
     return out;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.topcinema = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.topcinema = {
     id: "topcinema",
     name: "توب سينما • TopCinema",
     shortName: "توب سينما",

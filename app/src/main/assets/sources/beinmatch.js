@@ -7,11 +7,11 @@
     { id: "goals", title: "ملخصات وأهداف المباريات", path: "/bein/goals" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
 
   async function fetchBm(pathOrUrl, { forceWebView = false, timeoutMs = 11000 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
     let lastErr = null;
@@ -74,8 +74,8 @@
     return items;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.beinmatch = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.beinmatch = {
     id: "beinmatch",
     name: "بين ماتش • BeinMatch",
     shortName: "BeinMatch",

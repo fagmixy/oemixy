@@ -19,11 +19,11 @@
     { id: "cartoon", title: "كرتون", path: "/category.php?cat=cartoon" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
 
   async function fetchAz(pathOrUrl, { forceWebView = false, timeoutMs = 10000 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
     let lastErr = null;
@@ -75,8 +75,8 @@
     return items;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.animezid = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.animezid = {
     id: "animezid",
     name: "أنمي زد • AnimeZid",
     shortName: "AnimeZid",

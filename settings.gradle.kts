@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Streamixy"
+rootProject.name = "OEMixy"
 include(":app")

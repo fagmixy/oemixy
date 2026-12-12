@@ -13,12 +13,12 @@
     { id: "series-tr", title: "مسلسلات تركية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%aa%d8%b1%d9%83%d9%8a%d8%a9/" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
   let cachedSections = null;
 
   async function fetchCl(pathOrUrl, { timeoutMs = 9500 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
     let lastErr = null;
@@ -71,8 +71,8 @@
     return items;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.cimalina = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.cimalina = {
     id: "cimalina",
     name: "سيما لينا • CimaLina",
     shortName: "سيما لينا",

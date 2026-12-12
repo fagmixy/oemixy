@@ -9,11 +9,11 @@
     { id: "airing", title: "يعرض حالياً", path: "/titles/list?status=airing" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
 
   async function fetchA3(pathOrUrl, { forceWebView = false, timeoutMs = 13000 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
     let lastErr = null;
@@ -73,8 +73,8 @@
     return items;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.anime3rb = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.anime3rb = {
     id: "anime3rb",
     name: "أنمي عرب • Anime3rb",
     shortName: "Anime3rb",

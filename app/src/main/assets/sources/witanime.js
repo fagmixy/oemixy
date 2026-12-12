@@ -10,11 +10,11 @@
     { id: "tv", title: "مسلسلات الأنمي", path: "/browse?type=tv" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
 
   async function fetchWit(pathOrUrl, { forceWebView = false, timeoutMs = 10000 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
     let lastErr = null;
@@ -90,8 +90,8 @@
     return items;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.witanime = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.witanime = {
     id: "witanime",
     name: "ويت أنمي • WitAnime",
     shortName: "ويت أنمي",

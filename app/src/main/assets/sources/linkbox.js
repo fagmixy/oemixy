@@ -12,10 +12,10 @@
     { id: "arabic", title: "محتوى عربي", path: "search", kw: "arabic" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
 
   async function apiGet(endpoint, params = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const qs = new URLSearchParams({ token: RAW_TOKEN, platform: "web", lan: "en", ...params }).toString();
     for (const host of API_HOSTS) {
       try {
@@ -63,8 +63,8 @@
     };
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.linkbox = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.linkbox = {
     id: "linkbox",
     name: "لينك بوكس • LinkBox",
     shortName: "LinkBox",

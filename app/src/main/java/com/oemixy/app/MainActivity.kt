@@ -1,16 +1,21 @@
-package com.streamixy.app
+package com.oemixy.app
 
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -23,6 +28,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -33,9 +39,12 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +57,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
@@ -63,12 +73,19 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS_UI = "oemixy_ui_prefs"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_LAYOUT = "layout_mode"
+        private const val KEY_LANG = "app_lang"
+        private const val KEY_UI_QUALITY = "ui_quality"
+        private const val KEY_UI_FONT_SCALE = "ui_font_scale"
+        private const val KEY_PLAYER_MODE = "player_mode"
         private const val PREFS_CF = "oemixy_cf_prefs"
         private const val CF_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
         private const val LONG_PRESS_MS = 500L
 
         private const val FEBBOX_UI_TOKEN =
             "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3OTY1MDgwODYsIm5iZiI6MTc5NjUwODA4NiwiZXhwIjoxODI3NjEyMTA2LCJkYXRhIjp7InVpZCI6NTYxNzYzLCJ0b2tlbiI6IjY0NzlhNWI2ZmY4NzcxZjU2MTc5Y2M3ODRmODIxYjU0In19.-hseuaePXNENEhZX2EfUwvILeOG6Etf1Tx1uHnppF7k"
+
+        @Volatile
+        private var forceSoftwareWebLayer = false
     }
 
     private lateinit var rootContainer: FrameLayout
@@ -76,7 +93,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var updateManager: UpdateManager
     private lateinit var browserUa: String
 
-    // Cloudflare WebView + TV Remote D-Pad Virtual Cursor (kept enabled)
+    // Cloudflare WebView + TV Remote D-Pad Virtual Cursor
     private lateinit var cfOverlay: FrameLayout
     private lateinit var cfHintLabel: TextView
     private lateinit var challengeWebView: WebView
@@ -98,6 +115,32 @@ class MainActivity : AppCompatActivity() {
 
     private var cfMoveStreak = 0
     private var initialUpdateChecked = false
+
+    @Volatile
+    private var pendingApkUpdateUrl: String = ""
+    private var pendingInstallApkFile: File? = null
+
+    private val unknownSourcesLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apkFile = pendingInstallApkFile
+        val lang = currentLang()
+        if (apkFile != null && apkFile.exists()) {
+            val canInstall = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                packageManager.canRequestPackageInstalls()
+            if (canInstall) {
+                pendingInstallApkFile = null
+                launchApkInstaller(apkFile, lang)
+            } else {
+                val msg = when (lang) {
+                    "fr" -> "Autorisation requise pour installer la mise à jour OEMixy"
+                    "en" -> "Permission required to install OEMixy update"
+                    else -> "يرجى السماح بتثبيت التطبيقات من OEMixy لإكمال التحديث"
+                }
+                notifyJsStatus(msg)
+            }
+        }
+    }
 
     private val trustAllSslFactory by lazy {
         val trustAll = arrayOf<TrustManager>(
@@ -131,17 +174,27 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
         val savedTheme = prefs.getString(KEY_THEME, "dark") ?: "dark"
         val savedLayout = prefs.getString(KEY_LAYOUT, "vertical") ?: "vertical"
+        val initialTrans = savedTheme == "transparent"
+        val initialBg = nativeBgColorForTheme(savedTheme)
+        window.setBackgroundDrawable(ColorDrawable(initialBg))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { setTranslucent(initialTrans) }
+        }
+        applyOrientationForLayout(savedLayout)
 
         rootContainer = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(if (savedTheme == "transparent") Color.TRANSPARENT else Color.parseColor("#020306"))
+            setBackgroundColor(initialBg)
         }
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
+            setBackgroundColor(initialBg)
+            if (forceSoftwareWebLayer) {
+                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            }
             overScrollMode = View.OVER_SCROLL_NEVER
             isFocusable = true
             isFocusableInTouchMode = true
@@ -159,6 +212,9 @@ class MainActivity : AppCompatActivity() {
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 cacheMode = WebSettings.LOAD_DEFAULT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    safeBrowsingEnabled = false
+                }
                 userAgentString = browserUa
             }
 
@@ -185,6 +241,34 @@ class MainActivity : AppCompatActivity() {
                             }.getOrNull() ?: super.shouldInterceptRequest(view, request)
                         }
                     }
+                    if (reqUrl.contains("/fonts/") && reqUrl.contains(".ttf")) {
+                        val fontName = reqUrl.substringAfter("/fonts/").substringBefore("?").lowercase()
+                        val fontRes = when (fontName) {
+                            "cairo.ttf" -> R.font.cairo
+                            "tajawal.ttf" -> R.font.tajawal
+                            "noto_sans_arabic.ttf" -> R.font.noto_sans_arabic
+                            "amiri.ttf" -> R.font.amiri
+                            "readex_pro.ttf" -> R.font.readex_pro
+                            else -> 0
+                        }
+                        if (fontRes != 0) {
+                            return runCatching {
+                                WebResourceResponse("font/ttf", null, resources.openRawResource(fontRes))
+                            }.getOrNull() ?: super.shouldInterceptRequest(view, request)
+                        }
+                    }
+                    if (reqUrl.contains("oemixy-mark.png")) {
+                        val overrideMark = updateManager.getOverriddenAssetFile("oemixy-mark.png")
+                        if (overrideMark == null) {
+                            return runCatching {
+                                WebResourceResponse(
+                                    "image/png",
+                                    null,
+                                    assets.open("oemixy-mark.png")
+                                )
+                            }.getOrNull() ?: super.shouldInterceptRequest(view, request)
+                        }
+                    }
                     return super.shouldInterceptRequest(view, request)
                 }
 
@@ -193,34 +277,60 @@ class MainActivity : AppCompatActivity() {
                     val p = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
                     val mode = p.getString(KEY_THEME, "dark") ?: "dark"
                     val layout = p.getString(KEY_LAYOUT, "vertical") ?: "vertical"
+                    val lang = p.getString(KEY_LANG, "ar") ?: "ar"
+                    val uiQuality = p.getString(KEY_UI_QUALITY, "auto") ?: "auto"
+                    val uiFontScale = p.getString(KEY_UI_FONT_SCALE, "md") ?: "md"
+                    val playerMode = p.getString(KEY_PLAYER_MODE, "internal") ?: "internal"
                     applyThemeToWeb(mode)
                     applyLayoutToWeb(layout)
+                    applyLangToWeb(lang)
+                    applyUiQualityToWeb(uiQuality)
+                    applyUiFontScaleToWeb(uiFontScale)
+                    applyPlayerModeToWeb(playerMode)
+                    syncSubtitlePrefsToWeb()
 
                     if (!initialUpdateChecked) {
                         initialUpdateChecked = true
                         lifecycleScope.launch {
-                            val check = updateManager.checkStartupUpdates()
+                            val check = updateManager.checkStartupUpdates(lang)
                             if (check.sourcesUpdatedSilently && check.updatedSourceFiles.isNotEmpty()) {
                                 val arr = JSONArray(check.updatedSourceFiles).toString()
                                 runOnUiThread {
-                                    webView.evaluateJavascript(
-                                        "if (window.onSourcesAutoUpdated) window.onSourcesAutoUpdated(${check.remoteSourcesVersion}, $arr);",
-                                        null
-                                    )
+                                    if (!isFinishing && !isDestroyed) {
+                                        webView.evaluateJavascript(
+                                            "if (window.onSourcesAutoUpdated) window.onSourcesAutoUpdated(${check.remoteSourcesVersion}, $arr);",
+                                            null
+                                        )
+                                    }
                                 }
                                 notifyJsStatus(check.message)
                             }
                             if (check.appUpdateAvailable) {
+                                pendingApkUpdateUrl = if (check.isApkUpdate) check.apkUrl else ""
                                 notifyJsUpdateAvailable(
                                     check.remoteAppVersion,
                                     check.currentAppVersion,
                                     check.message
                                 )
-                            } else if (!check.sourcesUpdatedSilently) {
-                                notifyJsStatus("OEMixy v${updateManager.getEffectiveVersion()}")
                             }
                         }
                     }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    if (view === webView && !isFinishing && !isDestroyed) {
+                        forceSoftwareWebLayer = true
+                        runOnUiThread {
+                            (view.parent as? ViewGroup)?.removeView(view)
+                            runCatching { view.destroy() }
+                            recreate()
+                        }
+                        return true
+                    }
+                    return super.onRenderProcessGone(view, detail)
                 }
             }
         }
@@ -253,6 +363,20 @@ class MainActivity : AppCompatActivity() {
         loadEntryPage()
     }
 
+    private fun currentLang(): String {
+        return getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE).getString(KEY_LANG, "ar") ?: "ar"
+    }
+
+    private fun applyOrientationForLayout(layout: String) {
+        runCatching {
+            requestedOrientation = if (layout == "phone") {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+        }
+    }
+
     private fun seedDefaultSiteCookies(cm: CookieManager) {
         runCatching {
             cm.setCookie("https://www.febbox.com", "ui=$FEBBOX_UI_TOKEN; path=/")
@@ -269,8 +393,8 @@ class MainActivity : AppCompatActivity() {
             isClickable = true
         }
 
-        val cardWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt().coerceIn(dp(560), dp(920))
-        val cardHeight = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceIn(dp(380), dp(620))
+        val cardWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt().coerceIn(dp(320), dp(920))
+        val cardHeight = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceIn(dp(340), dp(620))
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -402,23 +526,100 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun sanitizeTheme(mode: String): String {
+        return when (mode) {
+            "transparent", "dark", "gray", "blue", "red", "violet", "emerald" -> mode
+            else -> "dark"
+        }
+    }
+
+    private fun nativeBgColorForTheme(mode: String): Int {
+        return when (sanitizeTheme(mode)) {
+            "transparent" -> Color.TRANSPARENT
+            "gray" -> Color.parseColor("#14181F")
+            "blue" -> Color.parseColor("#061124")
+            "red" -> Color.parseColor("#1C070B")
+            "violet" -> Color.parseColor("#120922")
+            "emerald" -> Color.parseColor("#061B14")
+            else -> Color.parseColor("#020306")
+        }
+    }
+
     private fun applyThemeToWeb(mode: String) {
-        val isTrans = mode == "transparent"
+        val clean = sanitizeTheme(mode)
+        val isTrans = clean == "transparent"
+        val bgColor = nativeBgColorForTheme(clean)
         runOnUiThread {
-            rootContainer.setBackgroundColor(if (isTrans) Color.TRANSPARENT else Color.parseColor("#020306"))
-            webView.setBackgroundColor(Color.TRANSPARENT)
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            window.setBackgroundDrawable(ColorDrawable(bgColor))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { setTranslucent(isTrans) }
+            }
+            rootContainer.setBackgroundColor(bgColor)
+            webView.setBackgroundColor(bgColor)
             webView.evaluateJavascript(
-                "if (window.onAndroidTheme) window.onAndroidTheme('${if (isTrans) "transparent" else "dark"}');",
+                "if (window.onAndroidTheme) window.onAndroidTheme('$clean');",
                 null
             )
         }
     }
 
     private fun applyLayoutToWeb(layout: String) {
-        val clean = if (layout == "horizontal") "horizontal" else "vertical"
+        val clean = when (layout) {
+            "horizontal" -> "horizontal"
+            "phone" -> "phone"
+            else -> "vertical"
+        }
         runOnUiThread {
+            applyOrientationForLayout(clean)
             webView.evaluateJavascript(
                 "if (window.onAndroidLayout) window.onAndroidLayout('$clean');",
+                null
+            )
+        }
+    }
+
+    private fun applyLangToWeb(lang: String) {
+        val clean = when (lang) {
+            "fr" -> "fr"
+            "en" -> "en"
+            else -> "ar"
+        }
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "if (window.onAndroidLanguage) window.onAndroidLanguage('$clean');",
+                null
+            )
+        }
+    }
+
+    private fun applyUiQualityToWeb(q: String) {
+        val clean = if (q in listOf("auto", "4k", "fhd", "hd", "sd")) q else "auto"
+        runOnUiThread {
+            webView.evaluateJavascript("if (window.onAndroidUiQuality) window.onAndroidUiQuality('$clean');", null)
+        }
+    }
+
+    private fun applyUiFontScaleToWeb(scale: String) {
+        val clean = if (scale in listOf("sm", "md", "lg", "xl")) scale else "md"
+        runOnUiThread {
+            webView.evaluateJavascript("if (window.onAndroidFontScale) window.onAndroidFontScale('$clean');", null)
+        }
+    }
+
+    private fun applyPlayerModeToWeb(mode: String) {
+        val clean = if (mode in listOf("internal", "external", "ask")) mode else "internal"
+        runOnUiThread {
+            webView.evaluateJavascript("if (window.onAndroidPlayerMode) window.onAndroidPlayerMode('$clean');", null)
+        }
+    }
+
+    private fun syncSubtitlePrefsToWeb() {
+        val styleJson = SubtitleManager.getStyleConfig(this).toJson().toString()
+        val credsJson = SubtitleManager.getProvidersConfig(this).toJson().toString()
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "if (window.onAndroidSubtitlePrefs) window.onAndroidSubtitlePrefs(${JSONObject.quote(styleJson)}, ${JSONObject.quote(credsJson)});",
                 null
             )
         }
@@ -439,6 +640,16 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             webView.evaluateJavascript(
                 "if (window.onUpdateAvailable) window.onUpdateAvailable($remoteVersion, $currentVersion, \"$escaped\");",
+                null
+            )
+        }
+    }
+
+    private fun notifyJsNoUpdate(message: String) {
+        val escaped = escapeJs(message)
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "if (window.onNoUpdateAvailable) window.onNoUpdateAvailable(\"$escaped\"); else if (window.onAndroidStatus) window.onAndroidStatus(\"$escaped\");",
                 null
             )
         }
@@ -652,6 +863,8 @@ class MainActivity : AppCompatActivity() {
         var timeoutMs = 11000
         var postBody: String? = null
         var returnCookies = false
+        var waitSelector = ""
+        var autoSubmitView = false
 
         if (headersJson.isNotBlank()) {
             runCatching {
@@ -665,6 +878,8 @@ class MainActivity : AppCompatActivity() {
                         k.equals("X-Timeout-Ms", true) -> timeoutMs = v.toIntOrNull()?.coerceIn(2500, 30000) ?: 11000
                         k.equals("X-Body", true) -> postBody = v
                         k.equals("X-Return-Cookies", true) -> returnCookies = v == "1" || v.equals("true", true)
+                        k.equals("X-Wait-Selector", true) -> waitSelector = v
+                        k.equals("X-Auto-Submit-View", true) -> autoSubmitView = v == "1" || v.equals("true", true)
                         else -> customHeaders[k] = v
                     }
                 }
@@ -672,7 +887,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (useWebView && postBody == null) {
-            val html = solveInWebView(urlStr, customHeaders, interactiveOnChallenge = true)
+            val html = solveInWebView(
+                urlStr,
+                customHeaders,
+                interactiveOnChallenge = true,
+                waitSelector = waitSelector,
+                autoSubmitView = autoSubmitView
+            )
             val cookies = runCatching { CookieManager.getInstance().getCookie(urlStr).orEmpty() }.getOrDefault("")
             return@withContext JSONObject().apply {
                 put("ok", !html.isNullOrBlank())
@@ -790,10 +1011,14 @@ class MainActivity : AppCompatActivity() {
     private suspend fun solveInWebView(
         urlStr: String,
         headers: Map<String, String>,
-        interactiveOnChallenge: Boolean
+        interactiveOnChallenge: Boolean,
+        waitSelector: String = "",
+        autoSubmitView: Boolean = false
     ): String? = cfMutex.withLock {
         val resultDeferred = CompletableDeferred<String?>()
         activeCfDeferred = resultDeferred
+        var viewFormSubmitted = false
+        var cfClearExtraWaits = 0
 
         withContext(Dispatchers.Main) {
             activeCfPollJob?.cancel()
@@ -813,12 +1038,30 @@ class MainActivity : AppCompatActivity() {
                         delay(400)
                         for (attempt in 0 until 95) {
                             if (resultDeferred.isCompleted) break
-                            val snapshot = readChallengeDom()
+                            val snapshot = readChallengeDom(waitSelector)
                             val readyState = snapshot.first
                             val html = snapshot.second
+                            val hasWaitMatch = snapshot.third
                             val isCf = isCloudflareChallenge(html, 200)
 
-                            if (!isCf && html.length > 900 && (readyState == "complete" || attempt > 4)) {
+                            if (!isCf && autoSubmitView && !viewFormSubmitted && html.contains("name=\"View\"", true) && !html.contains("serversList", true)) {
+                                viewFormSubmitted = true
+                                withContext(Dispatchers.Main) {
+                                    challengeWebView.evaluateJavascript(
+                                        "(function(){var inp=document.querySelector('form input[name=\"View\"]');if(inp&&inp.form){inp.form.submit();return true;}return false;})();",
+                                        null
+                                    )
+                                }
+                                delay(900)
+                                continue
+                            }
+
+                            if (!isCf && html.length > 500 && (readyState == "complete" || attempt > 4)) {
+                                if (waitSelector.isNotBlank() && !hasWaitMatch && cfClearExtraWaits < 4) {
+                                    cfClearExtraWaits++
+                                    delay(450)
+                                    continue
+                                }
                                 markHostSolved(urlStr)
                                 markHostSolved(loadedUrl)
                                 delay(150)
@@ -849,6 +1092,17 @@ class MainActivity : AppCompatActivity() {
                         resultDeferred.complete(null)
                     }
                 }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    if (!resultDeferred.isCompleted) {
+                        hideCfOverlay()
+                        resultDeferred.complete(null)
+                    }
+                    return true
+                }
             }
 
             challengeWebView.loadUrl(urlStr, headers)
@@ -869,20 +1123,27 @@ class MainActivity : AppCompatActivity() {
         resolved
     }
 
-    private suspend fun readChallengeDom(): Pair<String, String> = withContext(Dispatchers.Main) {
-        val deferred = CompletableDeferred<Pair<String, String>>()
+    private suspend fun readChallengeDom(waitSelector: String = ""): Triple<String, String, Boolean> = withContext(Dispatchers.Main) {
+        val deferred = CompletableDeferred<Triple<String, String, Boolean>>()
+        val selArg = JSONObject.quote(waitSelector)
         challengeWebView.evaluateJavascript(
-            "(function(){return JSON.stringify({s:document.readyState,h:document.documentElement?document.documentElement.outerHTML:''});})();"
+            "(function(){var sel=$selArg;var m=sel?Boolean(document.querySelector(sel)):true;return JSON.stringify({s:document.readyState,h:document.documentElement?document.documentElement.outerHTML:'',m:m});})();"
         ) { raw ->
             try {
                 val unquoted = JSONObject("{\"v\":$raw}").optString("v", "{}")
                 val parsed = JSONObject(unquoted)
-                deferred.complete(parsed.optString("s", "") to parsed.optString("h", ""))
+                deferred.complete(
+                    Triple(
+                        parsed.optString("s", ""),
+                        parsed.optString("h", ""),
+                        parsed.optBoolean("m", true)
+                    )
+                )
             } catch (_: Exception) {
-                deferred.complete("" to "")
+                deferred.complete(Triple("", "", false))
             }
         }
-        withTimeoutOrNull(2500L) { deferred.await() } ?: ("" to "")
+        withTimeoutOrNull(2500L) { deferred.await() } ?: Triple("", "", false)
     }
 
     private fun dp(v: Int): Int {
@@ -891,6 +1152,50 @@ class MainActivity : AppCompatActivity() {
             v.toFloat(),
             resources.displayMetrics
         ).toInt()
+    }
+
+    private fun installApkFile(apkFile: File, lang: String) {
+        if (!apkFile.exists()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallApkFile = apkFile
+            val msg = when (lang) {
+                "fr" -> "Autorisez l'installation d'applications pour OEMixy puis revenez"
+                "en" -> "Allow app installs for OEMixy to continue updating"
+                else -> "اسمح بتثبيت التطبيقات من OEMixy لإكمال التحديث فوق النسخة الحالية"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            notifyJsStatus(msg)
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            runCatching {
+                unknownSourcesLauncher.launch(intent)
+            }.onFailure {
+                pendingInstallApkFile = null
+                launchApkInstaller(apkFile, lang)
+            }
+            return
+        }
+        launchApkInstaller(apkFile, lang)
+    }
+
+    private fun launchApkInstaller(apkFile: File, lang: String) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(installIntent)
+        }.onFailure {
+            val errMsg = when (lang) {
+                "fr" -> "Impossible d'ouvrir l'installateur APK"
+                "en" -> "Unable to open APK installer"
+                else -> "تعذر فتح مثبت التحديث APK"
+            }
+            notifyJsStatus(errMsg)
+        }
     }
 
     override fun onDestroy() {
@@ -931,11 +1236,33 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openTvSearchInput(title: String?, prefill: String?) {
+            val lang = currentLang()
+            val hintText = when (lang) {
+                "fr" -> "Tapez le nom du film ou de la série..."
+                "en" -> "Type movie or series name..."
+                else -> "اكتب اسم الفيلم أو المسلسل..."
+            }
+            val positiveText = when (lang) {
+                "fr" -> "Rechercher"
+                "en" -> "Search"
+                else -> "بحث الآن"
+            }
+            val negativeText = when (lang) {
+                "fr" -> "Annuler"
+                "en" -> "Cancel"
+                else -> "إلغاء"
+            }
+            val defaultTitle = when (lang) {
+                "fr" -> "Recherche"
+                "en" -> "Search"
+                else -> "بحث"
+            }
+
             runOnUiThread {
                 val edit = EditText(this@MainActivity).apply {
                     setText(prefill.orEmpty())
                     setSelection(text.length)
-                    hint = "اكتب اسم الفيلم أو المسلسل..."
+                    hint = hintText
                     setHintTextColor(Color.parseColor("#8A99AD"))
                     setTextColor(Color.WHITE)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
@@ -953,16 +1280,19 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val dialog = AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle(title?.takeIf { it.isNotBlank() } ?: "بحث")
+                    .setTitle(title?.takeIf { it.isNotBlank() } ?: defaultTitle)
                     .setView(wrap)
-                    .setPositiveButton("بحث الآن") { d, _ ->
+                    .setPositiveButton(positiveText) { d, _ ->
                         val q = edit.text?.toString().orEmpty().trim()
                         d.dismiss()
-                        submitNativeSearch(q)
+                        if (q.isNotBlank()) submitNativeSearch(q) else notifyNativeSearchCanceled()
                     }
-                    .setNegativeButton("إلغاء") { d, _ ->
+                    .setNegativeButton(negativeText) { d, _ ->
                         d.dismiss()
-                        webView.requestFocus()
+                        notifyNativeSearchCanceled()
+                    }
+                    .setOnCancelListener {
+                        notifyNativeSearchCanceled()
                     }
                     .create()
 
@@ -971,7 +1301,7 @@ class MainActivity : AppCompatActivity() {
                     if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE || isEnter) {
                         val q = edit.text?.toString().orEmpty().trim()
                         dialog.dismiss()
-                        submitNativeSearch(q)
+                        if (q.isNotBlank()) submitNativeSearch(q) else notifyNativeSearchCanceled()
                         true
                     } else {
                         false
@@ -996,6 +1326,16 @@ class MainActivity : AppCompatActivity() {
                 webView.requestFocus()
                 webView.evaluateJavascript(
                     "if (window.onTvSearchSubmitted) window.onTvSearchSubmitted($quoted);",
+                    null
+                )
+            }
+        }
+
+        private fun notifyNativeSearchCanceled() {
+            runOnUiThread {
+                webView.requestFocus()
+                webView.evaluateJavascript(
+                    "if (window.onTvSearchCanceled) window.onTvSearchCanceled();",
                     null
                 )
             }
@@ -1052,32 +1392,85 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 val ok = PlayerActivity.launchExternalPlayer(this@MainActivity, url, title, hdrs)
                 if (!ok) {
-                    notifyJsStatus("لا يوجد مشغل فيديو خارجي مثبت (مثل VLC أو MX Player)")
+                    val msg = when (currentLang()) {
+                        "fr" -> "Aucun lecteur externe installé (VLC ou MX Player)"
+                        "en" -> "No external video player installed (VLC or MX Player)"
+                        else -> "لا يوجد مشغل فيديو خارجي مثبت (مثل VLC أو MX Player)"
+                    }
+                    notifyJsStatus(msg)
                 }
             }
         }
 
         @JavascriptInterface
         fun checkUpdates() {
+            val lang = currentLang()
             lifecycleScope.launch {
-                notifyJsStatus("جاري التحقق من التحديثات وتنزيل الملفات...")
-                val result = updateManager.checkAndApplyUpdate(force = true)
-                notifyJsStatus(result.message)
-                if (result.updated) {
-                    delay(450)
-                    reloadEntryPage(cacheBustVersion = result.version)
+                val check = updateManager.checkForManualUpdate(lang)
+                if (check.updateAvailable) {
+                    pendingApkUpdateUrl = if (check.isApkUpdate) check.apkUrl else ""
+                    notifyJsUpdateAvailable(check.remoteVersion, check.currentVersion, check.message)
+                } else if (check.reachable) {
+                    pendingApkUpdateUrl = ""
+                    notifyJsNoUpdate(check.message)
+                } else {
+                    notifyJsStatus(check.message)
                 }
             }
         }
 
         @JavascriptInterface
         fun applyAvailableUpdate() {
-            checkUpdates()
+            val lang = currentLang()
+            val apkUrl = pendingApkUpdateUrl
+            lifecycleScope.launch {
+                if (apkUrl.isNotBlank()) {
+                    val startMsg = when (lang) {
+                        "fr" -> "Téléchargement de la mise à jour APK..."
+                        "en" -> "Downloading APK update..."
+                        else -> "جاري تحميل التحديث الجديد..."
+                    }
+                    notifyJsStatus(startMsg)
+                    val apkFile = updateManager.downloadApkUpdate(apkUrl) { pct ->
+                        val progressMsg = when (lang) {
+                            "fr" -> "Téléchargement APK : $pct%"
+                            "en" -> "Downloading APK: $pct%"
+                            else -> "جاري تحميل التحديث: $pct%"
+                        }
+                        notifyJsStatus(progressMsg)
+                    }
+                    if (apkFile != null && apkFile.exists()) {
+                        runOnUiThread {
+                            installApkFile(apkFile, lang)
+                        }
+                    } else {
+                        val failMsg = when (lang) {
+                            "fr" -> "Échec du téléchargement de l'APK"
+                            "en" -> "Failed to download APK update"
+                            else -> "تعذر تحميل ملف التحديث APK، حاول مجدداً"
+                        }
+                        notifyJsStatus(failMsg)
+                    }
+                } else {
+                    val loadingMsg = when (lang) {
+                        "fr" -> "Téléchargement et installation de la mise à jour..."
+                        "en" -> "Downloading and applying update..."
+                        else -> "جاري تحميل وتثبيت التحديث..."
+                    }
+                    notifyJsStatus(loadingMsg)
+                    val result = updateManager.checkAndApplyUpdate(force = true, lang = lang)
+                    notifyJsStatus(result.message)
+                    if (result.updated) {
+                        delay(450)
+                        reloadEntryPage(cacheBustVersion = result.version)
+                    }
+                }
+            }
         }
 
         @JavascriptInterface
         fun setThemeMode(mode: String) {
-            val clean = if (mode == "transparent") "transparent" else "dark"
+            val clean = sanitizeTheme(mode)
             getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_THEME, clean)
@@ -1087,12 +1480,72 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setLayoutMode(mode: String) {
-            val clean = if (mode == "horizontal") "horizontal" else "vertical"
+            val clean = when (mode) {
+                "horizontal" -> "horizontal"
+                "phone" -> "phone"
+                else -> "vertical"
+            }
             getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_LAYOUT, clean)
                 .apply()
             applyLayoutToWeb(clean)
+        }
+
+        @JavascriptInterface
+        fun setAppLanguage(lang: String) {
+            val clean = when (lang) {
+                "fr" -> "fr"
+                "en" -> "en"
+                else -> "ar"
+            }
+            getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LANG, clean)
+                .apply()
+            applyLangToWeb(clean)
+        }
+
+        @JavascriptInterface
+        fun setUiQuality(quality: String) {
+            val clean = if (quality in listOf("auto", "4k", "fhd", "hd", "sd")) quality else "auto"
+            getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_UI_QUALITY, clean)
+                .apply()
+            applyUiQualityToWeb(clean)
+        }
+
+        @JavascriptInterface
+        fun setUiFontScale(scale: String) {
+            val clean = if (scale in listOf("sm", "md", "lg", "xl")) scale else "md"
+            getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_UI_FONT_SCALE, clean)
+                .apply()
+            applyUiFontScaleToWeb(clean)
+        }
+
+        @JavascriptInterface
+        fun setPlayerMode(mode: String) {
+            val clean = if (mode in listOf("internal", "external", "ask")) mode else "internal"
+            getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_PLAYER_MODE, clean)
+                .apply()
+            applyPlayerModeToWeb(clean)
+        }
+
+        @JavascriptInterface
+        fun setSubtitleConfig(json: String) {
+            val parsed = SubtitleStyleConfig.fromJson(json)
+            SubtitleManager.saveStyleConfig(this@MainActivity, parsed)
+        }
+
+        @JavascriptInterface
+        fun setSubtitleProviders(json: String) {
+            val parsed = SubtitleProvidersConfig.fromJson(json)
+            SubtitleManager.saveProvidersConfig(this@MainActivity, parsed)
         }
 
         @JavascriptInterface

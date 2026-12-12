@@ -27,11 +27,19 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
+      - name: Read Version from Gradle
+        id: ver
+        run: |
+          CODE=$(grep -E 'val appVersionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*=\s*([0-9]+).*/\1/')
+          NAME=$(grep -E 'val appVersionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')
+          echo "code=${CODE:-10}" >> "$GITHUB_OUTPUT"
+          echo "name=${NAME:-10.0}" >> "$GITHUB_OUTPUT"
+
       - name: Build Signed Release APK
         run: |
           gradle assembleRelease --stacktrace --no-daemon
           mkdir -p dist-apk
-          cp app/build/outputs/apk/release/app-release.apk "dist-apk/OEMixy-v10.0.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist-apk/OEMixy-v${{ steps.ver.outputs.name }}-c${{ steps.ver.outputs.code }}.apk"
           ls -lh dist-apk/
 
       - name: Upload OEMixy APK Artifact
@@ -43,9 +51,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "v10.0-r${{ github.run_number }}"
-          name: "OEMixy v10.0"
+          tag_name: "v${{ steps.ver.outputs.name }}-c${{ steps.ver.outputs.code }}-r${{ github.run_number }}"
+          name: "OEMixy v${{ steps.ver.outputs.name }} (c${{ steps.ver.outputs.code }})"
           draft: false
           prerelease: false
           generate_release_notes: true
-          files: dist-apk/OEMixy-v10.0.apk
+          files: dist-apk/OEMixy-v${{ steps.ver.outputs.name }}-c${{ steps.ver.outputs.code }}.apk

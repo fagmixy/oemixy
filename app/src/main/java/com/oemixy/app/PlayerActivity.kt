@@ -1,4 +1,4 @@
-package com.streamixy.app
+package com.oemixy.app
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -22,6 +22,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.OptIn
@@ -37,13 +38,14 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,10 +54,11 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.net.URLEncoder
+import java.net.URL
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
@@ -89,6 +92,7 @@ class PlayerActivity : AppCompatActivity() {
             val mime = when {
                 lower.contains(".m3u8") -> "application/x-mpegURL"
                 lower.contains(".mpd") -> "application/dash+xml"
+                lower.contains(".mkv") -> "video/x-matroska"
                 else -> "video/*"
             }
             val ua = headers["User-Agent"] ?: DEFAULT_UA
@@ -136,15 +140,15 @@ class PlayerActivity : AppCompatActivity() {
         val quality: String
     )
 
-    data class ExternalSubtitle(
-        val langCode: String,
-        val label: String,
-        val remoteUrl: String,
-        var localUri: Uri? = null
+    data class ResolvedStream(
+        val url: String,
+        val mimeType: String?,
+        val headers: Map<String, String>
     )
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
+    private lateinit var customSubtitleOverlay: CustomSubtitleOverlayView
     private lateinit var loadingSpinner: ProgressBar
 
     private lateinit var topOverlay: LinearLayout
@@ -156,6 +160,10 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnSpeed: Button
     private lateinit var btnAspect: Button
     private lateinit var btnExternal: Button
+
+    // In-Player Subtitle Studio Overlay
+    private lateinit var subtitleStudioOverlay: FrameLayout
+    private lateinit var subtitleStudioContainer: LinearLayout
 
     private lateinit var seekToast: TextView
     private lateinit var errorOverlay: LinearLayout
@@ -170,17 +178,22 @@ class PlayerActivity : AppCompatActivity() {
     private var currentUrl: String = ""
     private var currentHeaders: MutableMap<String, String> = mutableMapOf()
     private val serversList = mutableListOf<StreamServer>()
-    private val externalSubtitles = mutableListOf<ExternalSubtitle>()
-    private var selectedSubtitleLang: String? = "ar" // prefer Arabic automatically if found
-    private var currentServerIndex = 0
+    private val externalSubtitles = mutableListOf<SubtitleCandidate>()
 
+    // Subtitles stay OFF by default until user explicitly turns one on!
+    private var selectedSubtitleId: String? = null
+    private var selectedSubtitleLang: String? = null
+    private var isSubSearchComplete = false
+    private var subtitleStyleConfig: SubtitleStyleConfig = SubtitleStyleConfig()
+
+    private var currentServerIndex = 0
     private var currentResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
     private var currentSpeed = 1.0f
     private var activeVideoResolution = ""
 
     private val handler = Handler(Looper.getMainLooper())
     private val hideTopOverlayRunnable = Runnable {
-        if (!hasFocusInside(topOverlay)) {
+        if (!hasFocusInside(topOverlay) && subtitleStudioOverlay.visibility != View.VISIBLE) {
             topOverlay.visibility = View.GONE
         }
     }
@@ -192,6 +205,8 @@ class PlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
+
+        subtitleStyleConfig = SubtitleManager.getStyleConfig(this)
 
         currentUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty().trim()
         streamTitle = intent.getStringExtra(EXTRA_STREAM_TITLE).orEmpty().trim()
@@ -261,30 +276,21 @@ class PlayerActivity : AppCompatActivity() {
                 val obj = arr.optJSONObject(i) ?: continue
                 val url = obj.optString("url", "").trim()
                 if (url.isBlank()) continue
-                val code = normalizeLang(obj.optString("lang", obj.optString("code", "ar")))
-                val label = obj.optString("label", langDisplayName(code)).trim()
+                val code = SubtitleManager.normalizeLang(obj.optString("lang", obj.optString("code", "ar")))
+                val label = obj.optString("label", SubtitleManager.langDisplayName(code)).trim()
                 if (externalSubtitles.none { it.remoteUrl == url }) {
-                    externalSubtitles.add(ExternalSubtitle(code, label, url))
+                    externalSubtitles.add(
+                        SubtitleCandidate(
+                            id = "provided_${i}_${url.hashCode()}",
+                            provider = "source",
+                            providerDisplay = "المصدر",
+                            langCode = code,
+                            label = label,
+                            remoteUrl = url
+                        )
+                    )
                 }
             }
-        }
-    }
-
-    private fun normalizeLang(code: String): String {
-        val l = code.lowercase()
-        return when {
-            l.startsWith("ar") -> "ar"
-            l.startsWith("fr") -> "fr"
-            else -> "en"
-        }
-    }
-
-    private fun langDisplayName(code: String): String {
-        return when (code) {
-            "ar" -> "العربية (Arabic)"
-            "fr" -> "الفرنسية (Français)"
-            "en" -> "الإنجليزية (English)"
-            else -> code.uppercase()
         }
     }
 
@@ -308,21 +314,17 @@ class PlayerActivity : AppCompatActivity() {
             setShowRewindButton(true)
             setShowNextButton(false)
             setShowPreviousButton(false)
-            subtitleView?.apply {
-                setApplyEmbeddedStyles(false)
-                setApplyEmbeddedFontSizes(false)
-                setStyle(
-                    CaptionStyleCompat(
-                        Color.WHITE,
-                        Color.parseColor("#B005070C"),
-                        Color.TRANSPARENT,
-                        CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
-                        Color.BLACK,
-                        Typeface.DEFAULT_BOLD
-                    )
-                )
-                setFractionalTextSize(0.055f)
-            }
+            // Hide ExoPlayer stock SubtitleView; CustomSubtitleOverlayView handles custom Arabic/contour rendering
+            subtitleView?.visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        customSubtitleOverlay = CustomSubtitleOverlayView(this).apply {
+            visibility = View.GONE
+            applyStyle(subtitleStyleConfig)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -388,7 +390,7 @@ class PlayerActivity : AppCompatActivity() {
 
         btnQuality = createControlButton("الجودة: تلقائي") { showQualityDialog() }
         btnServers = createControlButton("السيرفرات (${serversList.size.coerceAtLeast(1)})") { showServersDialog() }
-        btnSubtitles = createControlButton("الترجمة: جاري البحث") { showTracksDialog() }
+        btnSubtitles = createControlButton("الترجمة والإعدادات") { openSubtitleStudio() }
         btnSpeed = createControlButton("السرعة: 1.0x") { showSpeedDialog() }
         btnAspect = createControlButton("الأبعاد: ملائم") { cycleAspectRatio() }
         btnExternal = createControlButton("قارئ خارجي ↗") { openInExternalPlayer() }
@@ -402,6 +404,8 @@ class PlayerActivity : AppCompatActivity() {
 
         topOverlay.addView(infoRow)
         topOverlay.addView(buttonsRow)
+
+        setupSubtitleStudioOverlay()
 
         seekToast = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -470,14 +474,17 @@ class PlayerActivity : AppCompatActivity() {
         errorOverlay.addView(errorActions)
 
         root.addView(playerView)
+        root.addView(customSubtitleOverlay)
         root.addView(loadingSpinner)
         root.addView(topOverlay)
+        root.addView(subtitleStudioOverlay)
         root.addView(seekToast)
         root.addView(errorOverlay)
         setContentView(root)
 
         playerView.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
+                if (subtitleStudioOverlay.visibility == View.VISIBLE) return@ControllerVisibilityListener
                 if (visibility == View.VISIBLE) {
                     topOverlay.visibility = View.VISIBLE
                     scheduleHideTopOverlay()
@@ -488,12 +495,503 @@ class PlayerActivity : AppCompatActivity() {
         )
     }
 
+    private fun setupSubtitleStudioOverlay() {
+        subtitleStudioOverlay = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#CC030509"))
+            isClickable = true
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F50B1018"))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.parseColor("#44F5B942"))
+            }
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            val w = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceIn(dp(340), dp(780))
+            val h = (resources.displayMetrics.heightPixels * 0.84f).toInt().coerceIn(dp(320), dp(640))
+            layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
+        }
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        val studioTitle = TextView(this).apply {
+            text = "إعدادات واختيار الترجمة (SRT)"
+            setTextColor(Color.parseColor("#F5B942"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = createControlButton("إغلاق ✕") {
+            closeSubtitleStudio()
+        }
+        headerRow.addView(studioTitle)
+        headerRow.addView(closeBtn)
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        subtitleStudioContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(12))
+        }
+        scroll.addView(subtitleStudioContainer)
+
+        card.addView(headerRow)
+        card.addView(scroll)
+        subtitleStudioOverlay.addView(card)
+    }
+
+    private fun openSubtitleStudio() {
+        handler.removeCallbacks(hideTopOverlayRunnable)
+        playerView.hideController()
+        renderSubtitleStudioContent()
+        subtitleStudioOverlay.visibility = View.VISIBLE
+        subtitleStudioContainer.post {
+            findFirstFocusable(subtitleStudioContainer)?.requestFocus()
+        }
+    }
+
+    private fun closeSubtitleStudio() {
+        subtitleStudioOverlay.visibility = View.GONE
+        topOverlay.visibility = View.VISIBLE
+        btnSubtitles.requestFocus()
+        scheduleHideTopOverlay()
+    }
+
+    private fun findFirstFocusable(vg: ViewGroup): View? {
+        for (i in 0 until vg.childCount) {
+            val child = vg.getChildAt(i)
+            if (child.isFocusable && child.visibility == View.VISIBLE) return child
+            if (child is ViewGroup) {
+                val found = findFirstFocusable(child)
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
+    private fun renderSubtitleStudioContent() {
+        subtitleStudioContainer.removeAllViews()
+
+        fun addSectionTitle(title: String) {
+            subtitleStudioContainer.addView(TextView(this).apply {
+                text = title
+                setTextColor(Color.parseColor("#E2EBF5"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(10), 0, dp(6))
+            })
+        }
+
+        fun addButtonStrip(items: List<Triple<String, Boolean, () -> Unit>>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 0, 0, dp(4))
+            }
+            val scrollH = android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            for ((label, isActive, action) in items) {
+                val b = createStudioOptionButton(label, isActive) {
+                    action()
+                    renderSubtitleStudioContent()
+                }
+                row.addView(b)
+            }
+            scrollH.addView(row)
+            subtitleStudioContainer.addView(scrollH)
+        }
+
+        // 0. Master Enable / Disable Subtitles toggle
+        addSectionTitle("0. حالة الترجمة")
+        val subIsOn = selectedSubtitleId != null || selectedSubtitleLang != null || subtitleStyleConfig.enabled
+        addButtonStrip(listOf(
+            Triple("تفعيل الترجمة ✓", subIsOn) {
+                updateStyleConfig(subtitleStyleConfig.copy(enabled = true))
+                val match = externalSubtitles.firstOrNull { it.langCode == subtitleStyleConfig.preferredLang }
+                    ?: externalSubtitles.firstOrNull()
+                if (match != null) {
+                    activateExternalSubtitle(match)
+                } else {
+                    showSeekToast("تم تفعيل الترجمة (اختر ملفاً أو ابحث)")
+                }
+            },
+            Triple("تعطيل الترجمة ✕", !subIsOn) {
+                updateStyleConfig(subtitleStyleConfig.copy(enabled = false))
+                disableSubtitles()
+            }
+        ))
+
+        // 1. Track selection & language filter
+        val statusSuffix = if (!isSubSearchComplete) " (جاري البحث بالخلفية...)" else " (${externalSubtitles.size} ملف SRT)"
+        addSectionTitle("1. ملفات الترجمة المتوفرة$statusSuffix")
+
+        val trackOptions = mutableListOf<Triple<String, Boolean, () -> Unit>>()
+        trackOptions.add(Triple("إيقاف الترجمة", selectedSubtitleId == null && selectedSubtitleLang == null) {
+            updateStyleConfig(subtitleStyleConfig.copy(enabled = false))
+            disableSubtitles()
+        })
+
+        // Group/show available external SRT candidates filtered/sorted by preferred language first
+        val sortedSubs = externalSubtitles.sortedWith(
+            compareBy<SubtitleCandidate> { if (it.langCode == subtitleStyleConfig.preferredLang) 0 else 1 }
+                .thenBy { it.langCode }
+        )
+        for (sub in sortedSubs) {
+            val isActive = selectedSubtitleId == sub.id
+            trackOptions.add(Triple("${sub.langCode.uppercase()} • ${sub.providerDisplay}", isActive) {
+                activateExternalSubtitle(sub)
+            })
+        }
+
+        // Embedded player tracks
+        player?.currentTracks?.groups?.forEach { g ->
+            if (g.type == C.TRACK_TYPE_TEXT || g.type == C.TRACK_TYPE_AUDIO) {
+                for (i in 0 until g.length) {
+                    if (!g.isTrackSupported(i)) continue
+                    val fmt = g.getTrackFormat(i)
+                    val prefix = if (g.type == C.TRACK_TYPE_AUDIO) "صوت" else "مدمجة"
+                    val name = fmt.label ?: fmt.language ?: "مسار ${i + 1}"
+                    val active = g.isTrackSelected(i) && selectedSubtitleId == null
+                    trackOptions.add(Triple("$prefix: $name", active) {
+                        val exo = player ?: return@Triple
+                        if (g.type == C.TRACK_TYPE_TEXT) {
+                            selectedSubtitleId = "embedded_${g.mediaTrackGroup.hashCode()}_$i"
+                            selectedSubtitleLang = fmt.language ?: "und"
+                        }
+                        val b = exo.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(g.type, false)
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                            .build()
+                        exo.trackSelectionParameters = b
+                        updateSubButtonBadge()
+                        showSeekToast("تم التفعيل: $name")
+                    })
+                }
+            }
+        }
+        addButtonStrip(trackOptions)
+
+        // 2. Target Language & AI Translation
+        addSectionTitle("2. لغة الترجمة والترجمة بالذكاء الاصطناعي (.srt)")
+        addButtonStrip(listOf(
+            Triple("العربية (AR)", subtitleStyleConfig.preferredLang == "ar") {
+                updateStyleConfig(subtitleStyleConfig.copy(preferredLang = "ar"))
+                externalSubtitles.firstOrNull { it.langCode == "ar" }?.let { activateExternalSubtitle(it) }
+            },
+            Triple("الفرنسية (FR)", subtitleStyleConfig.preferredLang == "fr") {
+                updateStyleConfig(subtitleStyleConfig.copy(preferredLang = "fr"))
+                externalSubtitles.firstOrNull { it.langCode == "fr" }?.let { activateExternalSubtitle(it) }
+            },
+            Triple("الإنجليزية (EN)", subtitleStyleConfig.preferredLang == "en") {
+                updateStyleConfig(subtitleStyleConfig.copy(preferredLang = "en"))
+                externalSubtitles.firstOrNull { it.langCode == "en" }?.let { activateExternalSubtitle(it) }
+            },
+            Triple("ترجمة AI إلى ${subtitleStyleConfig.preferredLang.uppercase()} ✨", false) {
+                triggerAiSubtitleTranslation()
+            },
+            Triple("إعادة البحث في المصادر ↻", false) {
+                isSubSearchComplete = false
+                fetchMultiLangSubtitlesAsync()
+                showSeekToast("جاري إعادة البحث عن ملفات SRT...")
+            }
+        ))
+
+        // 3. Fonts (5 bundled Arabic fonts)
+        addSectionTitle("3. خط الترجمة (يدعم العربية)")
+        val fonts = listOf(
+            "cairo" to "Cairo",
+            "tajawal" to "Tajawal",
+            "noto_sans_arabic" to "Noto Sans Arabic",
+            "amiri" to "Amiri",
+            "readex_pro" to "Readex Pro"
+        )
+        addButtonStrip(fonts.map { (id, label) ->
+            Triple(label, subtitleStyleConfig.fontId == id) {
+                updateStyleConfig(subtitleStyleConfig.copy(fontId = id))
+            }
+        })
+
+        // 4. Font Size
+        addSectionTitle("4. حجم الخط")
+        val sizes = listOf(16f, 20f, 22f, 26f, 30f, 34f)
+        addButtonStrip(sizes.map { sz ->
+            Triple("${sz.toInt()} sp", subtitleStyleConfig.sizeSp.toInt() == sz.toInt()) {
+                updateStyleConfig(subtitleStyleConfig.copy(sizeSp = sz))
+            }
+        })
+
+        // 5. Font Color
+        addSectionTitle("5. لون الخط")
+        val textColors = listOf(
+            "#FFFFFF" to "أبيض",
+            "#F5B942" to "ذهبي",
+            "#00E5FF" to "سماوي",
+            "#A3E635" to "أخضر",
+            "#FF6B8B" to "وردي"
+        )
+        addButtonStrip(textColors.map { (hex, name) ->
+            Triple(name, subtitleStyleConfig.textColor.equals(hex, true)) {
+                updateStyleConfig(subtitleStyleConfig.copy(textColor = hex))
+            }
+        })
+
+        // 6. Contour Toggle & Thickness
+        addSectionTitle("6. الخطوط العريضة (Contour)")
+        val contourItems = mutableListOf<Triple<String, Boolean, () -> Unit>>()
+        contourItems.add(Triple("مفعّل ✓", subtitleStyleConfig.contourEnabled) {
+            updateStyleConfig(subtitleStyleConfig.copy(contourEnabled = true))
+        })
+        contourItems.add(Triple("معطّل ✕", !subtitleStyleConfig.contourEnabled) {
+            updateStyleConfig(subtitleStyleConfig.copy(contourEnabled = false))
+        })
+        listOf(1.5f to "سمك خفيف", 2.5f to "سمك متوسط", 4.0f to "سمك عريض", 5.5f to "سمك قوي").forEach { (w, label) ->
+            contourItems.add(Triple(label, subtitleStyleConfig.contourEnabled && kotlin.math.abs(subtitleStyleConfig.contourWidthDp - w) < 0.3f) {
+                updateStyleConfig(subtitleStyleConfig.copy(contourEnabled = true, contourWidthDp = w))
+            })
+        }
+        addButtonStrip(contourItems)
+
+        // 7. Contour Color
+        addSectionTitle("7. لون الخطوط العريضة")
+        val contourColors = listOf(
+            "#000000" to "أسود",
+            "#1B263B" to "كحلي",
+            "#7C1D26" to "عنابي",
+            "#F5B942" to "ذهبي",
+            "#FFFFFF" to "أبيض"
+        )
+        addButtonStrip(contourColors.map { (hex, name) ->
+            Triple(name, subtitleStyleConfig.contourColor.equals(hex, true)) {
+                updateStyleConfig(subtitleStyleConfig.copy(contourColor = hex))
+            }
+        })
+
+        // 8. Background Toggle & 1% - 100% Opacity
+        addSectionTitle("8. خلفية الترجمة والشفافية (${if (subtitleStyleConfig.bgEnabled) "${subtitleStyleConfig.bgOpacity}%" else "معطّلة"})")
+        val bgControls = mutableListOf<Triple<String, Boolean, () -> Unit>>()
+        bgControls.add(Triple("خلفية مفعّلة ✓", subtitleStyleConfig.bgEnabled) {
+            updateStyleConfig(subtitleStyleConfig.copy(bgEnabled = true, bgMode = "black"))
+        })
+        bgControls.add(Triple("خلفية معطّلة ✕", !subtitleStyleConfig.bgEnabled) {
+            updateStyleConfig(subtitleStyleConfig.copy(bgEnabled = false, bgMode = "transparent"))
+        })
+        bgControls.add(Triple("-10%", false) {
+            val next = (subtitleStyleConfig.bgOpacity - 10).coerceIn(1, 100)
+            updateStyleConfig(subtitleStyleConfig.copy(bgEnabled = true, bgOpacity = next, bgMode = "black"))
+        })
+        bgControls.add(Triple("-1%", false) {
+            val next = (subtitleStyleConfig.bgOpacity - 1).coerceIn(1, 100)
+            updateStyleConfig(subtitleStyleConfig.copy(bgEnabled = true, bgOpacity = next, bgMode = "black"))
+        })
+        bgControls.add(Triple("+1%", false) {
+            val next = (subtitleStyleConfig.bgOpacity + 1).coerceIn(1, 100)
+            updateStyleConfig(subtitleStyleConfig.copy(bgEnabled = true, bgOpacity = next, bgMode = "black"))
+        })
+        bgControls.add(Triple("+10%", false) {
+            val next = (subtitleStyleConfig.bgOpacity + 10).coerceIn(1, 100)
+            updateStyleConfig(subtitleStyleConfig.copy(bgEnabled = true, bgOpacity = next, bgMode = "black"))
+        })
+        listOf(1, 25, 50, 80, 100).forEach { pct ->
+            bgControls.add(Triple("$pct%", subtitleStyleConfig.bgEnabled && subtitleStyleConfig.bgOpacity == pct) {
+                updateStyleConfig(subtitleStyleConfig.copy(bgEnabled = true, bgOpacity = pct, bgMode = "black"))
+            })
+        }
+        addButtonStrip(bgControls)
+
+        // 9. Screen Vertical Position (1 = bottom -> 60 = upper screen)
+        addSectionTitle("9. مكان الترجمة على الشاشة (من الأسفل للأعلى: ${subtitleStyleConfig.verticalPos} / 60)")
+        val posControls = mutableListOf<Triple<String, Boolean, () -> Unit>>()
+        posControls.add(Triple("-5 أسفل", false) {
+            val next = (subtitleStyleConfig.verticalPos - 5).coerceIn(1, 60)
+            updateStyleConfig(subtitleStyleConfig.copy(verticalPos = next))
+        })
+        posControls.add(Triple("-1", false) {
+            val next = (subtitleStyleConfig.verticalPos - 1).coerceIn(1, 60)
+            updateStyleConfig(subtitleStyleConfig.copy(verticalPos = next))
+        })
+        posControls.add(Triple("+1", false) {
+            val next = (subtitleStyleConfig.verticalPos + 1).coerceIn(1, 60)
+            updateStyleConfig(subtitleStyleConfig.copy(verticalPos = next))
+        })
+        posControls.add(Triple("+5 أعلى", false) {
+            val next = (subtitleStyleConfig.verticalPos + 5).coerceIn(1, 60)
+            updateStyleConfig(subtitleStyleConfig.copy(verticalPos = next))
+        })
+        listOf(2, 8, 18, 35, 60).forEach { posVal ->
+            posControls.add(Triple("$posVal", subtitleStyleConfig.verticalPos == posVal) {
+                updateStyleConfig(subtitleStyleConfig.copy(verticalPos = posVal))
+            })
+        }
+        addButtonStrip(posControls)
+    }
+
+    private fun createStudioOptionButton(label: String, isActive: Boolean, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            text = if (isActive) "✓ $label" else label
+            isAllCaps = false
+            setTextColor(if (isActive) Color.parseColor("#F5B942") else Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            minHeight = dp(38)
+            minimumHeight = dp(38)
+            isFocusable = true
+            isFocusableInTouchMode = true
+
+            val normalBg = GradientDrawable().apply {
+                setColor(if (isActive) Color.parseColor("#242D3D") else Color.parseColor("#131923"))
+                cornerRadius = dp(7).toFloat()
+                setStroke(dp(1), Color.parseColor(if (isActive) "#F5B942" else "#354357"))
+            }
+            val focusedBg = GradientDrawable().apply {
+                setColor(Color.parseColor("#F5B942"))
+                cornerRadius = dp(7).toFloat()
+                setStroke(dp(2), Color.WHITE)
+            }
+            background = normalBg
+            setOnFocusChangeListener { _, hasFocus ->
+                background = if (hasFocus) focusedBg else normalBg
+                setTextColor(if (hasFocus) Color.BLACK else if (isActive) Color.parseColor("#F5B942") else Color.WHITE)
+            }
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(8)
+            }
+        }
+    }
+
+    private fun updateStyleConfig(updated: SubtitleStyleConfig) {
+        subtitleStyleConfig = updated
+        SubtitleManager.saveStyleConfig(this, updated)
+        customSubtitleOverlay.applyStyle(updated)
+    }
+
+    private fun disableSubtitles() {
+        selectedSubtitleId = null
+        selectedSubtitleLang = null
+        customSubtitleOverlay.clear()
+        player?.let { exo ->
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
+        updateSubButtonBadge()
+        showSeekToast("تم إيقاف الترجمة")
+    }
+
+    private fun activateExternalSubtitle(sub: SubtitleCandidate) {
+        selectedSubtitleId = sub.id
+        selectedSubtitleLang = sub.langCode
+        if (!subtitleStyleConfig.enabled) {
+            updateStyleConfig(subtitleStyleConfig.copy(enabled = true))
+        }
+        updateSubButtonBadge()
+        showSeekToast("جاري تحميل ${sub.label}...")
+
+        lifecycleScope.launch {
+            val uri = SubtitleManager.ensureLocalSrtFile(this@PlayerActivity, sub)
+            if (uri == null) {
+                showSeekToast("تعذر تحميل ملف SRT من ${sub.providerDisplay}")
+                return@launch
+            }
+            val exo = player ?: return@launch
+            val pos = exo.currentPosition
+            startStream(currentUrl, currentHeaders, allowResume = false, customResumeMs = pos)
+            showSeekToast("تم تفعيل: ${sub.label}")
+        }
+    }
+
+    private fun triggerAiSubtitleTranslation() {
+        val targetLang = subtitleStyleConfig.preferredLang
+        val sourceCandidate = externalSubtitles.firstOrNull { it.langCode != targetLang && !it.isAiTranslated }
+            ?: externalSubtitles.firstOrNull { !it.isAiTranslated }
+        if (sourceCandidate == null) {
+            showSeekToast("لا يوجد ملف SRT متاح للترجمة حالياً")
+            return
+        }
+
+        showSeekToast("جاري تجهيز الترجمة الذكية...")
+        lifecycleScope.launch {
+            val srcUri = SubtitleManager.ensureLocalSrtFile(this@PlayerActivity, sourceCandidate)
+            val srcFile = srcUri?.path?.let { File(it) }
+            if (srcFile == null || !srcFile.exists()) {
+                showSeekToast("تعذر قراءة ملف SRT المصدر للترجمة")
+                return@launch
+            }
+            val subDir = File(cacheDir, "subtitles").apply { mkdirs() }
+            val destFile = File(subDir, "sub_ai_${targetLang}_${srcFile.nameWithoutExtension}.srt")
+            val appLang = getSharedPreferences("oemixy_ui_prefs", Context.MODE_PRIVATE).getString("app_lang", "ar") ?: "ar"
+            val result = SubtitleManager.aiTranslator.translateSrt(srcFile, targetLang, destFile, appLang)
+            if (result.ok && result.translatedFile != null) {
+                val aiCand = SubtitleCandidate(
+                    id = "ai_${targetLang}_${System.currentTimeMillis()}",
+                    provider = "ai",
+                    providerDisplay = "AI",
+                    langCode = targetLang,
+                    label = "${SubtitleManager.langDisplayName(targetLang)} • AI",
+                    remoteUrl = "",
+                    localUri = Uri.fromFile(result.translatedFile),
+                    isAiTranslated = true
+                )
+                externalSubtitles.removeAll { it.isAiTranslated && it.langCode == targetLang }
+                externalSubtitles.add(0, aiCand)
+                selectedSubtitleId = aiCand.id
+                selectedSubtitleLang = targetLang
+                updateSubButtonBadge()
+                val pos = player?.currentPosition ?: 0L
+                startStream(currentUrl, currentHeaders, allowResume = false, customResumeMs = pos)
+                renderSubtitleStudioContent()
+            }
+            showSeekToast(result.notice)
+        }
+    }
+
+    private fun updateSubButtonBadge() {
+        btnSubtitles.text = when {
+            selectedSubtitleLang != null -> "الترجمة: ${selectedSubtitleLang!!.uppercase()}"
+            externalSubtitles.isNotEmpty() -> "الترجمة (${externalSubtitles.size})"
+            else -> "الترجمة والإعدادات"
+        }
+    }
+
     private fun openInExternalPlayer() {
-        val ok = launchExternalPlayer(this, currentUrl, streamTitle.ifBlank { "OEMixy" }, currentHeaders)
-        if (!ok) {
-            showSeekToast("لا يوجد قارئ فيديو خارجي مثبت (مثل VLC أو MX Player)")
-        } else {
-            player?.pause()
+        val headersCopy = currentHeaders.toMap()
+        lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                resolvePlayableStream(currentUrl, headersCopy)
+            }
+            val ok = launchExternalPlayer(
+                this@PlayerActivity,
+                resolved.url,
+                streamTitle.ifBlank { "OEMixy" },
+                resolved.headers
+            )
+            if (!ok) {
+                showSeekToast("لا يوجد قارئ فيديو خارجي مثبت (مثل VLC أو MX Player)")
+            } else {
+                player?.pause()
+            }
         }
     }
 
@@ -588,7 +1086,7 @@ class PlayerActivity : AppCompatActivity() {
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(22, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val reqBuilder = chain.request().newBuilder()
                     .header("User-Agent", ua)
@@ -606,6 +1104,87 @@ class PlayerActivity : AppCompatActivity() {
             .build()
     }
 
+    /**
+     * Resolves download-server redirect chains and HTML landing pages to actual playable stream URLs
+     * and detects MIME types (especially when download endpoints lack .mp4/.mkv extensions).
+     */
+    private fun resolvePlayableStream(rawUrl: String, headers: Map<String, String>): ResolvedStream {
+        val lowerRaw = rawUrl.lowercase()
+        if (lowerRaw.contains(".m3u8") || lowerRaw.contains("/master.txt")) {
+            return ResolvedStream(rawUrl, MimeTypes.APPLICATION_M3U8, headers)
+        }
+        if (lowerRaw.contains(".mpd")) {
+            return ResolvedStream(rawUrl, MimeTypes.APPLICATION_MPD, headers)
+        }
+
+        val client = buildOkHttpClient(headers)
+        var candidateUrl = rawUrl
+        val workingHeaders = headers.toMutableMap()
+
+        for (hop in 0 until 2) {
+            val req = Request.Builder()
+                .url(candidateUrl)
+                .header("Range", "bytes=0-65535")
+                .build()
+            val resolved = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    val finalUrl = resp.request.url.toString()
+                    val cType = (resp.header("Content-Type") ?: "").lowercase()
+                    val cDisp = (resp.header("Content-Disposition") ?: "").lowercase()
+
+                    if (cType.contains("text/html") || cType.contains("application/xhtml")) {
+                        val html = resp.body?.string()?.take(250_000).orEmpty()
+                        val extracted = extractMediaUrlFromHtml(html, finalUrl)
+                        if (!extracted.isNullOrBlank() && extracted != finalUrl) {
+                            workingHeaders["Referer"] = finalUrl
+                            candidateUrl = extracted
+                            return@use null
+                        }
+                    }
+
+                    val mime = inferMimeType(finalUrl, cType, cDisp)
+                    ResolvedStream(finalUrl, mime, workingHeaders)
+                }
+            }.getOrNull()
+
+            if (resolved != null) return resolved
+        }
+
+        return ResolvedStream(candidateUrl, inferMimeType(candidateUrl, "", ""), workingHeaders)
+    }
+
+    private fun inferMimeType(url: String, contentType: String, contentDisp: String): String? {
+        val combined = "${url.lowercase()} $contentType $contentDisp"
+        return when {
+            combined.contains(".m3u8") || combined.contains("mpegurl") -> MimeTypes.APPLICATION_M3U8
+            combined.contains(".mpd") || combined.contains("dash+xml") -> MimeTypes.APPLICATION_MPD
+            combined.contains(".mkv") || combined.contains("matroska") -> MimeTypes.VIDEO_MATROSKA
+            combined.contains(".webm") || contentType.contains("video/webm") -> MimeTypes.VIDEO_WEBM
+            combined.contains(".mp4") || contentType.contains("video/mp4") -> MimeTypes.VIDEO_MP4
+            else -> null
+        }
+    }
+
+    private fun extractMediaUrlFromHtml(html: String, baseUrl: String): String? {
+        if (html.isBlank()) return null
+        val cleaned = html.replace("\\/", "/")
+        val patterns = listOf(
+            Regex("""<video[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<source[^>]+src=["']([^"']+\.(?:mp4|mkv|m3u8)[^"']*)["']""", RegexOption.IGNORE_CASE),
+            Regex("""class=["'][^"']*download-link[^"']*["'][^>]*href=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""href=["']([^"']+\.(?:mp4|mkv|m3u8)(?:\?[^"']*)?)["']""", RegexOption.IGNORE_CASE),
+            Regex("""(?:file|src|url)\s*[:=]\s*["'](https?://[^"']+\.(?:mp4|mkv|m3u8)[^"']*)["']""", RegexOption.IGNORE_CASE),
+            Regex("""https?://[^"'<>\s]+\.(?:mp4|mkv|m3u8)(?:\?[^"'<>\s]*)?""", RegexOption.IGNORE_CASE)
+        )
+        for (p in patterns) {
+            val raw = p.find(cleaned)?.groupValues?.lastOrNull { it.isNotBlank() }?.trim() ?: continue
+            if (raw.contains("trailer", true) || raw.contains("logo", true)) continue
+            val abs = runCatching { URL(URL(baseUrl), raw).toString() }.getOrDefault(raw)
+            if (abs.startsWith("http")) return abs
+        }
+        return null
+    }
+
     private fun startStream(
         url: String,
         headers: Map<String, String>,
@@ -621,9 +1200,30 @@ class PlayerActivity : AppCompatActivity() {
         streamInfoText.text = detectStreamBadge(url)
         btnQuality.text = "الجودة: تلقائي"
 
-        val client = buildOkHttpClient(headers)
+        lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                resolvePlayableStream(url, headers)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            prepareExoPlayer(resolved, allowResume, customResumeMs)
+        }
+    }
+
+    private fun prepareExoPlayer(
+        resolved: ResolvedStream,
+        allowResume: Boolean,
+        customResumeMs: Long?
+    ) {
+        val playUrl = resolved.url
+        val playHeaders = resolved.headers
+        currentUrl = playUrl
+        currentHeaders = playHeaders.toMutableMap()
+        streamInfoText.text = detectStreamBadge(playUrl)
+
+        val client = buildOkHttpClient(playHeaders)
         val dataSourceFactory = OkHttpDataSource.Factory(client)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val extractorsFactory = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15000, 50000, 1500, 3000)
@@ -653,6 +1253,14 @@ class PlayerActivity : AppCompatActivity() {
                 updateStreamBadge()
             }
 
+            override fun onCues(cueGroup: CueGroup) {
+                if (selectedSubtitleLang != null || selectedSubtitleId != null) {
+                    customSubtitleOverlay.setCues(cueGroup.cues)
+                } else {
+                    customSubtitleOverlay.clear()
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 loadingSpinner.visibility = View.GONE
                 val msg = "تعذر تشغيل السيرفر الحالي\n${error.errorCodeName}\nيمكنك تجربة السيرفر التالي أو التشغيل بقارئ خارجي"
@@ -662,24 +1270,21 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
 
-        val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(url))
-        val lower = url.lowercase()
-        if (lower.contains(".m3u8") || lower.contains("/master.txt") || lower.contains("/playlist")) {
-            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-        } else if (lower.contains(".mpd")) {
-            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+        val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(playUrl))
+        if (!resolved.mimeType.isNullOrBlank()) {
+            mediaItemBuilder.setMimeType(resolved.mimeType)
         }
 
-        // Attach downloaded external subtitles (Arabic, English, French)
+        // Attach external SRT subtitles (kept OFF unless user selected one!)
         val subConfigs = externalSubtitles.mapNotNull { sub ->
-            val subUri = sub.localUri ?: Uri.parse(sub.remoteUrl)
-            val mime = if (sub.remoteUrl.lowercase().contains(".vtt")) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
-            val isPreferred = sub.langCode == selectedSubtitleLang
+            val subUri = sub.localUri ?: return@mapNotNull null
+            val mime = if (subUri.toString().lowercase().contains(".vtt")) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
+            val isChosen = selectedSubtitleId == sub.id
             MediaItem.SubtitleConfiguration.Builder(subUri)
                 .setMimeType(mime)
                 .setLanguage(sub.langCode)
                 .setLabel(sub.label)
-                .setSelectionFlags(if (isPreferred) C.SELECTION_FLAG_DEFAULT else 0)
+                .setSelectionFlags(if (isChosen) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
         }
         if (subConfigs.isNotEmpty()) {
@@ -687,11 +1292,13 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         val trackParams = exo.trackSelectionParameters.buildUpon()
-        if (selectedSubtitleLang != null) {
+        if (selectedSubtitleLang != null && selectedSubtitleId != null) {
             trackParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             trackParams.setPreferredTextLanguage(selectedSubtitleLang)
         } else {
+            // Subtitles stay OFF automatically!
             trackParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            customSubtitleOverlay.clear()
         }
         exo.trackSelectionParameters = trackParams.build()
 
@@ -713,123 +1320,30 @@ class PlayerActivity : AppCompatActivity() {
 
         player = exo
         playerView.player = exo
+        playerView.subtitleView?.visibility = View.GONE
         playerView.resizeMode = currentResizeMode
         scheduleHideTopOverlay()
     }
 
     private fun fetchMultiLangSubtitlesAsync() {
-        val rawName = mediaTitle
-            .replace(Regex("^(?:فيلم|مسلسل|انمي|أنمي|الحلقة|حلقة|موسم|مشاهدة|تحميل)\\s+"), "")
-            .replace(Regex("\\(\\d{4}\\)"), "")
-            .replace(Regex("\\b(19|20)\\d{2}\\b"), "")
-            .replace(Regex("مترجم|مدبلج|اون لاين|HD|4K|FHD", RegexOption.IGNORE_CASE), "")
-            .trim()
-        if (rawName.length < 2) {
-            btnSubtitles.text = "الترجمة: متاح"
-            return
-        }
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            val found = mutableListOf<ExternalSubtitle>()
-            try {
-                val client = OkHttpClient.Builder()
-                    .connectTimeout(7, TimeUnit.SECONDS)
-                    .readTimeout(8, TimeUnit.SECONDS)
-                    .build()
-
-                val q = URLEncoder.encode(rawName, "UTF-8")
-                var imdbId = ""
-                var mediaType = "movie"
-
-                for (t in listOf("movie", "series")) {
-                    val req = okhttp3.Request.Builder()
-                        .url("https://v3-cinemeta.strem.io/catalog/$t/top/search=$q.json")
-                        .header("User-Agent", DEFAULT_UA)
-                        .build()
-                    val body = runCatching {
-                        client.newCall(req).execute().use { resp -> if (resp.isSuccessful) resp.body?.string() else null }
-                    }.getOrNull() ?: continue
-                    val metas = runCatching { JSONObject(body).optJSONArray("metas") }.getOrNull()
-                    if (metas != null && metas.length() > 0) {
-                        imdbId = metas.optJSONObject(0)?.optString("imdb_id", "").orEmpty()
-                        if (imdbId.startsWith("tt")) {
-                            mediaType = t
-                            break
-                        }
-                    }
+        lifecycleScope.launch {
+            val found = SubtitleManager.searchAllEnabledProviders(this@PlayerActivity, mediaTitle)
+            for (sub in found) {
+                if (externalSubtitles.none { it.provider == sub.provider && it.langCode == sub.langCode && it.remoteUrl == sub.remoteUrl }) {
+                    externalSubtitles.add(sub)
                 }
-
-                if (imdbId.startsWith("tt")) {
-                    val subUrl = "https://opensubtitles-v3.strem.io/subtitles/$mediaType/$imdbId.json"
-                    val sReq = okhttp3.Request.Builder()
-                        .url(subUrl)
-                        .header("User-Agent", DEFAULT_UA)
-                        .build()
-                    val sBody = runCatching {
-                        client.newCall(sReq).execute().use { resp -> if (resp.isSuccessful) resp.body?.string() else null }
-                    }.getOrNull()
-
-                    if (!sBody.isNullOrBlank()) {
-                        val arr = runCatching { JSONObject(sBody).optJSONArray("subtitles") }.getOrNull()
-                        val targetLangs = listOf("ara" to "ar", "eng" to "en", "fre" to "fr", "fra" to "fr")
-                        val pickedCodes = mutableSetOf<String>()
-                        if (arr != null) {
-                            for ((osCode, iso2) in targetLangs) {
-                                if (pickedCodes.contains(iso2)) continue
-                                for (i in 0 until arr.length()) {
-                                    val obj = arr.optJSONObject(i) ?: continue
-                                    val l = obj.optString("lang", "").lowercase()
-                                    if (l == osCode || l == iso2) {
-                                        val dlUrl = obj.optString("url", "").trim()
-                                        if (dlUrl.startsWith("http")) {
-                                            pickedCodes.add(iso2)
-                                            // Cache subtitle locally so ExoPlayer reads UTF-8 directly without CORS/403
-                                            val localFile = File(cacheDir, "sub_${imdbId}_$iso2.srt")
-                                            val dlReq = okhttp3.Request.Builder()
-                                                .url(dlUrl)
-                                                .header("User-Agent", DEFAULT_UA)
-                                                .build()
-                                            val savedUri = runCatching {
-                                                client.newCall(dlReq).execute().use { r ->
-                                                    val bytes = if (r.isSuccessful) r.body?.bytes() else null
-                                                    if (bytes != null && bytes.size > 30) {
-                                                        localFile.writeBytes(bytes)
-                                                        Uri.fromFile(localFile)
-                                                    } else null
-                                                }
-                                            }.getOrNull()
-                                            found.add(ExternalSubtitle(iso2, langDisplayName(iso2), dlUrl, savedUri))
-                                            break
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+            }
+            isSubSearchComplete = true
+            if (subtitleStyleConfig.enabled && selectedSubtitleId == null && externalSubtitles.isNotEmpty()) {
+                val match = externalSubtitles.firstOrNull { it.langCode == subtitleStyleConfig.preferredLang }
+                    ?: externalSubtitles.firstOrNull()
+                if (match != null) {
+                    activateExternalSubtitle(match)
                 }
-            } catch (_: Exception) {}
-
-            withContext(Dispatchers.Main) {
-                for (sub in found) {
-                    if (externalSubtitles.none { it.langCode == sub.langCode }) {
-                        externalSubtitles.add(sub)
-                    }
-                }
-                if (externalSubtitles.isNotEmpty()) {
-                    val hasAr = externalSubtitles.any { it.langCode == "ar" }
-                    btnSubtitles.text = if (hasAr) "الترجمة: عربي / EN / FR" else "الترجمة: متوفرة (${externalSubtitles.size})"
-                    // Hot-attach subtitles cleanly if player is active and user hasn't disabled them
-                    val exo = player
-                    if (exo != null && selectedSubtitleLang != null && exo.currentTracks.groups.none { it.type == C.TRACK_TYPE_TEXT }) {
-                        val pos = exo.currentPosition
-                        val preferred = externalSubtitles.firstOrNull { it.langCode == "ar" } ?: externalSubtitles.first()
-                        selectedSubtitleLang = preferred.langCode
-                        startStream(currentUrl, currentHeaders, allowResume = false, customResumeMs = pos)
-                        showSeekToast("تم تحميل الترجمة: ${preferred.label}")
-                    }
-                } else {
-                    btnSubtitles.text = "الصوت والترجمة"
-                }
+            }
+            updateSubButtonBadge()
+            if (subtitleStudioOverlay.visibility == View.VISIBLE) {
+                renderSubtitleStudioContent()
             }
         }
     }
@@ -947,65 +1461,6 @@ class PlayerActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showTracksDialog() {
-        val exo = player ?: return
-        data class TrackItem(
-            val title: String,
-            val trackType: Int,
-            val group: TrackGroup?,
-            val index: Int,
-            val extLang: String? = null
-        )
-
-        val list = mutableListOf<TrackItem>()
-        list.add(TrackItem("إيقاف الترجمة", C.TRACK_TYPE_TEXT, null, -1, null))
-
-        // Add fetched external subtitles (Arabic, English, French)
-        for (ext in externalSubtitles) {
-            val active = if (selectedSubtitleLang == ext.langCode) " ✓" else ""
-            list.add(TrackItem("ترجمة: ${ext.label}$active", C.TRACK_TYPE_TEXT, null, -2, ext.langCode))
-        }
-
-        // Add embedded ExoPlayer audio/text tracks
-        for (g in exo.currentTracks.groups) {
-            if (g.type != C.TRACK_TYPE_AUDIO && g.type != C.TRACK_TYPE_TEXT) continue
-            for (i in 0 until g.length) {
-                if (!g.isTrackSupported(i)) continue
-                val fmt = g.getTrackFormat(i)
-                val prefix = if (g.type == C.TRACK_TYPE_AUDIO) "صوت" else "مسار ترجمة"
-                val lang = fmt.label ?: fmt.language ?: "مسار ${i + 1}"
-                val active = if (g.isTrackSelected(i)) " ✓" else ""
-                list.add(TrackItem("$prefix: $lang$active", g.type, g.mediaTrackGroup, i))
-            }
-        }
-
-        val labels = list.map { it.title }.toTypedArray()
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("الترجمة (عربي / EN / FR) والصوت")
-            .setItems(labels) { _, which ->
-                val item = list[which]
-                val builder = exo.trackSelectionParameters.buildUpon()
-                if (item.index == -1) {
-                    selectedSubtitleLang = null
-                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                    btnSubtitles.text = "الترجمة: إيقاف"
-                    exo.trackSelectionParameters = builder.build()
-                } else if (item.index == -2 && item.extLang != null) {
-                    selectedSubtitleLang = item.extLang
-                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    builder.setPreferredTextLanguage(item.extLang)
-                    btnSubtitles.text = "الترجمة: ${item.extLang.uppercase()}"
-                    exo.trackSelectionParameters = builder.build()
-                } else if (item.group != null) {
-                    builder.setTrackTypeDisabled(item.trackType, false)
-                    builder.setOverrideForType(TrackSelectionOverride(item.group, item.index))
-                    exo.trackSelectionParameters = builder.build()
-                }
-                showSeekToast(item.title)
-            }
-            .show()
-    }
-
     private fun cycleAspectRatio() {
         currentResizeMode = when (currentResizeMode) {
             AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -1031,7 +1486,7 @@ class PlayerActivity : AppCompatActivity() {
         seekToast.text = msg
         seekToast.visibility = View.VISIBLE
         handler.removeCallbacks(hideToastRunnable)
-        handler.postDelayed(hideToastRunnable, 1800L)
+        handler.postDelayed(hideToastRunnable, 2200L)
     }
 
     private fun hasFocusInside(vg: ViewGroup): Boolean {
@@ -1081,6 +1536,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (subtitleStudioOverlay.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                closeSubtitleStudio()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
         if (errorOverlay.visibility == View.VISIBLE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
                 handleBackAction()
@@ -1150,7 +1613,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 KeyEvent.KEYCODE_MENU -> {
                     topOverlay.visibility = View.VISIBLE
-                    btnServers.requestFocus()
+                    btnSubtitles.requestFocus()
                     scheduleHideTopOverlay()
                     return true
                 }
@@ -1164,6 +1627,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun handleBackAction() {
+        if (subtitleStudioOverlay.visibility == View.VISIBLE) {
+            closeSubtitleStudio()
+            return
+        }
         if (errorOverlay.visibility == View.VISIBLE) {
             releasePlayer()
             finish()
@@ -1204,6 +1671,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun releasePlayer() {
         saveResumePosition()
         handler.removeCallbacksAndMessages(null)
+        if (::customSubtitleOverlay.isInitialized) customSubtitleOverlay.clear()
         if (::playerView.isInitialized) playerView.player = null
         player?.release()
         player = null

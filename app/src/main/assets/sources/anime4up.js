@@ -9,11 +9,11 @@
     { id: "seasons", title: "مواعيد الأنمي", path: "/anime-show-dates-4/" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
 
   async function fetchA4u(pathOrUrl, { forceWebView = false, timeoutMs = 11000 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
     let lastErr = null;
@@ -64,8 +64,8 @@
     return items;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.anime4up = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.anime4up = {
     id: "anime4up",
     name: "أنمي فور أب • Anime4Up",
     shortName: "Anime4Up",

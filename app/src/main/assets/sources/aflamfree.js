@@ -15,13 +15,13 @@
     { id: "series-tr", title: "مسلسلات تركية", path: "/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%aa%d8%b1%d9%83%d9%8a" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
   let cachedSections = null;
 
   async function fetchAf(pathOrUrl, { referer = `${activeHost}/`, timeoutMs = 7500 } = {}) {
     const target = U().absUrl(pathOrUrl, activeHost);
-    const res = await window.StreamixyHttp.request(target, {
+    const res = await window.OEMixyHttp.request(target, {
       timeoutMs,
       headers: { Referer: referer }
     });
@@ -97,8 +97,8 @@
     return out;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.aflamfree = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.aflamfree = {
     id: "aflamfree",
     name: "أفلام فري • AflamFree",
     shortName: "أفلام فري",

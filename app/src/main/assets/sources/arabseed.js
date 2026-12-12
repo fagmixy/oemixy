@@ -25,12 +25,12 @@
     { id: "shows", title: "برامج وتلفزيون", path: "/category/tv-shows/" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = HOSTS[0];
   let cachedSections = null;
 
   async function fetchAs(pathOrUrl, { method = "GET", body = null, headers = {}, timeoutMs = 7000 } = {}) {
-    const http = window.StreamixyHttp;
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
 
@@ -190,8 +190,8 @@
     }
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.arabseed = {
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.arabseed = {
     id: "arabseed",
     name: "عرب سيد • ArabSeed",
     shortName: "عرب سيد",

@@ -164,5 +164,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Streamixy preview server running at http://${HOST}:${PORT}`);
+  console.log(`OEMixy preview server running at http://${HOST}:${PORT}`);
 });

@@ -2,11 +2,12 @@
   const HOSTS = [
     "https://cimanow.cc",
     "https://bs.cimanow.cc",
-    "https://cimanow.club"
+    "https://cimanow.club",
+    "https://cimanow.lol"
   ];
 
-  const HOST_CACHE_KEY = "oemixy_cimanow_host_v2";
-  const SEC_CACHE_KEY = "oemixy_cimanow_secs_v2";
+  const HOST_CACHE_KEY = "oemixy_cimanow_host_v3";
+  const SEC_CACHE_KEY = "oemixy_cimanow_secs_v3";
   const LOGO_SVG = `<svg viewBox="0 0 64 64" width="38" height="38"><rect width="64" height="64" rx="12" fill="#131922"/><circle cx="32" cy="32" r="19" fill="none" stroke="#00d2d3" stroke-width="3.5"/><path d="M36 22a10 10 0 1 0 0 20" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/><circle cx="38" cy="32" r="4" fill="#00d2d3"/></svg>`;
 
   const DEFAULT_SECTIONS = [
@@ -27,7 +28,7 @@
     { id: "shows", title: "برامج وتلفزيون", path: "/category/%d8%a8%d8%b1%d8%a7%d9%85%d8%ac-%d8%aa%d9%84%d9%81%d8%b2%d9%8a%d9%88%d9%86%d9%8a%d8%a9/" }
   ];
 
-  const U = () => window.StreamixyUtils;
+  const U = () => window.OEMixyUtils;
   let activeHost = (() => {
     try {
       return localStorage.getItem(HOST_CACHE_KEY) || HOSTS[0];
@@ -37,8 +38,8 @@
   })();
   let cachedSections = null;
 
-  async function fetchCima(pathOrUrl, { method = "GET", body = null, headers = {}, forceWebView = false, timeoutMs = 15000 } = {}) {
-    const http = window.StreamixyHttp;
+  async function fetchCima(pathOrUrl, { method = "GET", body = null, headers = {}, forceWebView = false, timeoutMs = 15000, minLength = 900, waitSelector = "" } = {}) {
+    const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
     const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
 
@@ -46,16 +47,19 @@
     for (const host of hosts) {
       const target = isAbs ? pathOrUrl : U().absUrl(pathOrUrl, host);
       try {
+        const reqHeaders = { Referer: `${host}/`, ...headers };
+        if (waitSelector) reqHeaders["X-Wait-Selector"] = waitSelector;
+
         const res = await http.request(target, {
           method,
           body,
           useWebView: forceWebView,
           timeoutMs,
-          headers: { Referer: `${host}/`, ...headers }
+          headers: reqHeaders
         });
-        let html = U().decodeCimaNowObfuscated(res?.body || "");
+        const html = U().decodeCimaNowObfuscated(res?.body || "");
         const isCf = /cf-chl|just a moment|challenges\.cloudflare|ستوب! المخرج عايز كدة|attention required/i.test(html);
-        if (res && res.ok && !isCf && html.length > 900) {
+        if (res && res.ok && !isCf && html.length >= minLength) {
           try {
             activeHost = new URL(res.url || target).origin;
           } catch (_) {
@@ -64,14 +68,16 @@
           try { localStorage.setItem(HOST_CACHE_KEY, activeHost); } catch (_) {}
           return { html, baseUrl: activeHost, url: res.url || target };
         }
-        if (!forceWebView && method === "GET" && (res?.status === 403 || res?.status === 503 || isCf || html.length < 900)) {
+        if (!forceWebView && method === "GET" && (res?.status === 403 || res?.status === 503 || isCf || html.length < minLength)) {
+          const wvHeaders = { Referer: `${host}/` };
+          if (waitSelector) wvHeaders["X-Wait-Selector"] = waitSelector;
           const wv = await http.request(target, {
             useWebView: true,
             timeoutMs: 24000,
-            headers: { Referer: `${host}/` }
+            headers: wvHeaders
           });
           const decodedWv = U().decodeCimaNowObfuscated(wv?.body || "");
-          if (wv && wv.ok && decodedWv.length > 900 && !/ستوب! المخرج عايز كدة|just a moment|cf-chl/i.test(decodedWv)) {
+          if (wv && wv.ok && decodedWv.length >= minLength && !/ستوب! المخرج عايز كدة|just a moment|cf-chl/i.test(decodedWv)) {
             try {
               activeHost = new URL(wv.url || host).origin;
             } catch (_) {
@@ -166,8 +172,28 @@
     return out;
   }
 
-  window.StreamixySources = window.StreamixySources || {};
-  window.StreamixySources.cimanow = {
+  function extractCoreSwitchUrls(html, baseUrl) {
+    const candidates = [];
+    const m = html.match(/(?:https?:\/\/[^"'()\s]+)?\/wp-content\/themes\/[^"'()\s]+\/core\.php/gi);
+    if (m) {
+      for (const hit of m) {
+        const abs = U().absUrl(hit, baseUrl);
+        if (abs && !candidates.includes(abs)) candidates.push(abs);
+      }
+    }
+    const fallbacks = [
+      `${baseUrl}/wp-content/themes/Cima%20Now%20New/core.php`,
+      `${baseUrl}/wp-content/themes/CimaNow/core.php`,
+      `${baseUrl}/core.php`
+    ];
+    for (const fb of fallbacks) {
+      if (!candidates.includes(fb)) candidates.push(fb);
+    }
+    return candidates;
+  }
+
+  window.OEMixySources = window.OEMixySources || {};
+  window.OEMixySources.cimanow = {
     id: "cimanow",
     name: "سيما ناو • CimaNow",
     shortName: "سيما ناو",
@@ -226,6 +252,12 @@
         doc.querySelector('meta[name="description"]')?.getAttribute("content") ||
         ""
       );
+      const watchPageHref = U().absUrl(
+        doc.querySelector("a[href*='/watching'], a.watch[href], form[action*='/watching']")?.getAttribute("href") ||
+        doc.querySelector("form[action*='/watching']")?.getAttribute("action") ||
+        "",
+        res.baseUrl
+      );
 
       const episodes = [];
       const seenEp = new Set();
@@ -264,74 +296,125 @@
         }
       }
 
-      return { ...item, title: title || item?.title, year, poster, story: story || "لا تتوفر قصة إضافية.", episodes };
+      return {
+        ...item,
+        title: title || item?.title,
+        year,
+        poster,
+        story: story || "لا تتوفر قصة إضافية.",
+        watchPageHref,
+        episodes
+      };
     },
 
     async getStreams(item) {
-      const detailUrl = typeof item === "string" ? item : item?.url;
+      const detailUrl = typeof item === "string" ? item : (item?.watchPageHref || item?.url);
       if (!detailUrl) return [];
       const base = detailUrl.replace(/\/+$/, "");
       const watchUrl = base.endsWith("/watching") ? `${base}/` : `${base}/watching/`;
 
-      const res = await fetchCima(watchUrl, { forceWebView: true, timeoutMs: 18000 });
-      const doc = U().parseHtml(res.html);
+      let res = await fetchCima(watchUrl, {
+        forceWebView: true,
+        timeoutMs: 19000,
+        minLength: 400,
+        waitSelector: "#watch iframe, #watch li[data-id], ul#download a"
+      });
+      let doc = U().parseHtml(res.html);
+
+      // If /watching/ returned detail or empty shell, check detailUrl itself
+      if (!doc.querySelector("#watch iframe, #watch li[data-id], li[data-index], ul#download a")) {
+        try {
+          const altRes = await fetchCima(detailUrl, {
+            forceWebView: true,
+            timeoutMs: 16000,
+            minLength: 400,
+            waitSelector: "#watch iframe, #watch li[data-id], ul#download a"
+          });
+          const altDoc = U().parseHtml(altRes.html);
+          if (altDoc.querySelector("#watch iframe, #watch li[data-id], li[data-index], ul#download a")) {
+            res = altRes;
+            doc = altDoc;
+          }
+        } catch (_) {}
+      }
 
       const tasks = [];
       const seenEmbed = new Set();
 
       const addEmbed = (rawUrl, label, isDownload = false) => {
         const u = U().absUrl(rawUrl, res.baseUrl);
-        if (!u || seenEmbed.has(u) || u.includes("about:blank")) return;
+        if (!u || seenEmbed.has(u) || /about:blank|javascript:|google|facebook/i.test(u)) return;
         seenEmbed.add(u);
         const q = U().extractQuality(label) || (isDownload ? "تحميل" : "HD");
         tasks.push(
           U().withTimeout(
-            U().resolveEmbedUrl(u, watchUrl, label, q),
+            U().resolveEmbedUrl(u, watchUrl, label, q).then((resolved) => {
+              if (Array.isArray(resolved) && resolved.length) {
+                return resolved.map((r) => ({ ...r, isDownload: r.isDownload || isDownload }));
+              }
+              return [{ server: label, url: u, quality: q, isDownload, headers: { Referer: watchUrl } }];
+            }),
             7000,
             [{ server: label, url: u, quality: q, isDownload, headers: { Referer: watchUrl } }]
           )
         );
       };
 
-      for (const ifr of doc.querySelectorAll("#watch iframe[src], iframe[data-src]")) {
+      for (const ifr of doc.querySelectorAll("#watch iframe[src], #watch iframe[data-src], iframe[data-src], iframe[src]")) {
         const src = ifr.getAttribute("data-src") || ifr.getAttribute("src") || "";
         if (src) addEmbed(src, "CimaNow Player");
       }
 
-      for (const li of doc.querySelectorAll("#watch li[data-id], ul.watch li[data-id], li[data-index]")) {
+      const coreEndpoints = extractCoreSwitchUrls(res.html, res.baseUrl);
+
+      for (const li of doc.querySelectorAll("#watch li[data-id], ul.watch li[data-id], li[data-index], li[data-url], [data-server]")) {
         const id = li.getAttribute("data-id");
         const index = li.getAttribute("data-index");
+        const directData = li.getAttribute("data-url") || li.getAttribute("data-link") || li.getAttribute("data-src");
         const label = U().cleanText(li.textContent || "") || `سيرفر ${index || ""}`;
-        const innerIframe = li.querySelector("iframe[src]");
+
+        if (directData) {
+          addEmbed(directData, label);
+          continue;
+        }
+        const innerIframe = li.querySelector("iframe[src], iframe[data-src]");
         if (innerIframe) {
-          addEmbed(innerIframe.getAttribute("src"), label);
+          addEmbed(innerIframe.getAttribute("data-src") || innerIframe.getAttribute("src"), label);
           continue;
         }
         if (id && index !== null) {
           tasks.push((async () => {
-            try {
-              const swUrl = `${res.baseUrl}/wp-content/themes/Cima%20Now%20New/core.php?action=switch&index=${encodeURIComponent(index)}&id=${encodeURIComponent(id)}`;
-              const swRes = await fetchCima(swUrl, {
-                forceWebView: true,
-                timeoutMs: 9000,
-                headers: { "X-Requested-With": "XMLHttpRequest", Referer: watchUrl }
-              });
-              const m = swRes.html.match(/src=['"]([^'"]+)['"]/i) || swRes.html.match(/https?:\/\/[^"'<>\s]+/i);
-              if (!m) return [];
-              const embed = U().absUrl(m[1] || m[0], res.baseUrl);
-              return await U().withTimeout(
-                U().resolveEmbedUrl(embed, watchUrl, label, "HD"),
-                6500,
-                [{ server: label, url: embed, quality: "HD", headers: { Referer: watchUrl } }]
-              );
-            } catch (_) {
-              return [];
+            for (const coreUrl of coreEndpoints) {
+              try {
+                const swUrl = `${coreUrl}?action=switch&index=${encodeURIComponent(index)}&id=${encodeURIComponent(id)}`;
+                // IMPORTANT: AJAX switch response is ~120 bytes (<iframe src=...>), so minLength MUST be small!
+                const swRes = await fetchCima(swUrl, {
+                  forceWebView: false,
+                  timeoutMs: 9000,
+                  minLength: 20,
+                  headers: { "X-Requested-With": "XMLHttpRequest", Referer: res.url || watchUrl }
+                });
+                const cleaned = swRes.html.replace(/\\\//g, "/");
+                const m = cleaned.match(/src=['"]([^'"]+)['"]/i) || cleaned.match(/https?:\/\/[^"'<>\s]+/i);
+                if (!m) continue;
+                const embed = U().absUrl(m[1] || m[0], res.baseUrl);
+                if (!embed) continue;
+                return await U().withTimeout(
+                  U().resolveEmbedUrl(embed, watchUrl, label, "HD").then((resolved) => {
+                    if (Array.isArray(resolved) && resolved.length) return resolved;
+                    return [{ server: label, url: embed, quality: "HD", headers: { Referer: watchUrl } }];
+                  }),
+                  6500,
+                  [{ server: label, url: embed, quality: "HD", headers: { Referer: watchUrl } }]
+                );
+              } catch (_) {}
             }
+            return [];
           })());
         }
       }
 
-      for (const a of doc.querySelectorAll("ul#download a[href], #download a[href], a.download[href]")) {
+      for (const a of doc.querySelectorAll("ul#download a[href], #download a[href], .download a[href], a.download[href]")) {
         const href = a.getAttribute("href") || "";
         const qLabel = U().cleanText(a.textContent || "") || "تحميل";
         addEmbed(href, `تحميل مباشر • ${qLabel}`, true);
