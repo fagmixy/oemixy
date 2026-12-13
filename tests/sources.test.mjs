@@ -73,7 +73,7 @@ test('index.html and manifest.json enforce OEMixy branding, 6-button topbar, 4-t
   const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
 
   assert.equal(manifest.app, 'OEMixy');
-  assert.equal(manifest.version, 10);
+  assert.equal(manifest.version, 11);
   assert.ok(manifest.files.includes('index.html'));
   assert.ok(manifest.files.includes('oemixy-mark.png'));
   assert.ok(manifest.files.includes('sources/oldakwam.js'));
