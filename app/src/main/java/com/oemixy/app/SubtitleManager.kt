@@ -165,6 +165,12 @@ data class SubtitleCandidate(
     val isAiTranslated: Boolean = false
 )
 
+data class TimedSubtitleCue(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String
+)
+
 data class AiTranslationResult(
     val ok: Boolean,
     val translatedFile: File?,
@@ -310,13 +316,87 @@ object SubtitleManager {
     }
 
     fun cleanSearchQuery(rawTitle: String): String {
-        return rawTitle
+        val cleaned = rawTitle
             .replace(Regex("^(?:فيلم|مسلسل|انمي|أنمي|الحلقة|حلقة|موسم|مشاهدة|تحميل)\\s+"), "")
             .replace(Regex("\\(\\d{4}\\)"), "")
             .replace(Regex("\\b(19|20)\\d{2}\\b"), "")
-            .replace(Regex("مترجم|مدبلج|اون لاين|HD|4K|FHD|WEB-DL|BluRay", RegexOption.IGNORE_CASE), "")
+            .replace(
+                Regex(
+                    "مترجم(?:ة|ين)?|مدبلج(?:ة|ين)?|اون\\s*لاين|أون\\s*لاين|كامل|عربي|بالعربية|HD|4K|FHD|UHD|1080p|720p|480p|2160p|WEB-DL|WEBRip|BluRay|BRRip|HDRip|DVDRip|HDCAM|x264|x265|HEVC",
+                    RegexOption.IGNORE_CASE
+                ),
+                ""
+            )
+            .replace(Regex("[•|\\[\\]()]+"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
+        // If mixed Arabic label + English movie title (e.g. "الرعب Daniel Isn't Real"), prefer the Latin title for IMDb/OpenSubtitles matching
+        val latinParts = Regex("[A-Za-z][A-Za-z0-9'’:&.\\- ]{2,}").findAll(cleaned)
+            .map { it.value.trim() }
+            .filter { it.length >= 2 }
+            .joinToString(" ")
+            .trim()
+        return if (latinParts.length >= 3 && Regex("[\\u0600-\\u06FF]").containsMatchIn(cleaned)) {
+            latinParts
+        } else {
+            cleaned
+        }
+    }
+
+    fun parseCueFile(file: File): List<TimedSubtitleCue> {
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+        if (raw.isBlank()) return emptyList()
+        val normalized = raw
+            .removePrefix("\uFEFF")
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+        val blocks = normalized.trim().split(Regex("\n{2,}"))
+        val tsRegex = Regex(
+            """(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})"""
+        )
+
+        fun toMs(hStr: String?, mStr: String, sStr: String, msStr: String): Long {
+            val h = hStr?.toLongOrNull() ?: 0L
+            val m = mStr.toLongOrNull() ?: 0L
+            val s = sStr.toLongOrNull() ?: 0L
+            val ms = msStr.padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+            return ((h * 3600L) + (m * 60L) + s) * 1000L + ms
+        }
+
+        val cues = ArrayList<TimedSubtitleCue>(blocks.size)
+        for (block in blocks) {
+            val lines = block.lines().map { it.trimEnd() }.filter { it.isNotBlank() }
+            if (lines.isEmpty()) continue
+            val tsLineIdx = lines.indexOfFirst { it.contains("-->") }
+            if (tsLineIdx < 0) continue
+            val m = tsRegex.find(lines[tsLineIdx]) ?: continue
+            val startMs = toMs(m.groupValues[1].ifBlank { null }, m.groupValues[2], m.groupValues[3], m.groupValues[4])
+            val endMs = toMs(m.groupValues[5].ifBlank { null }, m.groupValues[6], m.groupValues[7], m.groupValues[8])
+            if (endMs <= startMs) continue
+
+            val text = lines.drop(tsLineIdx + 1)
+                .joinToString("\n")
+                .replace(Regex("""\{\\[^}]*\}"""), "")
+                .replace(Regex("""<[^>]+>"""), "")
+                .trim()
+            if (text.isNotBlank()) {
+                cues.add(TimedSubtitleCue(startMs, endMs, text))
+            }
+        }
+        cues.sortBy { it.startMs }
+        return cues
+    }
+
+    fun lookupCuesAt(cues: List<TimedSubtitleCue>, positionMs: Long): List<String> {
+        if (cues.isEmpty() || positionMs < 0L) return emptyList()
+        val active = mutableListOf<String>()
+        for (cue in cues) {
+            if (cue.startMs > positionMs) break
+            if (positionMs in cue.startMs..cue.endMs) {
+                active.add(cue.text)
+            }
+        }
+        return active
     }
 
     fun normalizeLang(code: String): String {

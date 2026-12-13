@@ -1,4 +1,9 @@
 import java.io.File
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 plugins {
     id("com.android.application")
@@ -6,6 +11,46 @@ plugins {
 
 val appVersionCode = 10
 val appVersionName = "10.0"
+
+fun toHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+
+fun encryptTokenHex(plainText: String, aesKey: ByteArray): String {
+    val clean = plainText.trim()
+    if (clean.isEmpty() || aesKey.size != 32) return ""
+    val magic = byteArrayOf(0x4F, 0x45, 0x4D, 0x58, 0x45, 0x4E, 0x43, 0x31)
+    val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, iv))
+    val encrypted = cipher.doFinal(clean.toByteArray(Charsets.UTF_8))
+    val out = ByteArray(magic.size + iv.size + encrypted.size)
+    System.arraycopy(magic, 0, out, 0, magic.size)
+    System.arraycopy(iv, 0, out, magic.size, iv.size)
+    System.arraycopy(encrypted, 0, out, magic.size + iv.size, encrypted.size)
+    return toHex(out)
+}
+
+val rawOeKey = (System.getenv("OE_KEY") ?: "").trim()
+val vaultAesKey: ByteArray = if (rawOeKey.isNotEmpty()) {
+    MessageDigest.getInstance("SHA-256").digest(rawOeKey.toByteArray(Charsets.UTF_8))
+} else {
+    ByteArray(0)
+}
+val vaultPadBytes: ByteArray = if (vaultAesKey.size == 32) {
+    ByteArray(32).also { SecureRandom().nextBytes(it) }
+} else {
+    ByteArray(0)
+}
+val vaultMaskedHex = if (vaultAesKey.size == 32) {
+    toHex(ByteArray(32) { i -> (vaultAesKey[i].toInt() xor vaultPadBytes[i].toInt()).toByte() })
+} else {
+    ""
+}
+val vaultPadHex = if (vaultPadBytes.size == 32) toHex(vaultPadBytes) else ""
+
+val rawFebboxToken = (System.getenv("FEBBOX_UI_TOKEN") ?: "").trim()
+val rawTeleboxToken = (System.getenv("TELEBOX_TOKEN") ?: "").trim()
+val febboxTokenEncHex = encryptTokenHex(rawFebboxToken, vaultAesKey)
+val teleboxTokenEncHex = encryptTokenHex(rawTeleboxToken, vaultAesKey)
 
 android {
     namespace = "com.oemixy.app"
@@ -17,6 +62,10 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
+        buildConfigField("String", "VAULT_KEY_HEX", "\"$vaultMaskedHex\"")
+        buildConfigField("String", "VAULT_PAD_HEX", "\"$vaultPadHex\"")
+        buildConfigField("String", "FEBBOX_TOKEN_ENC", "\"$febboxTokenEncHex\"")
+        buildConfigField("String", "TELEBOX_TOKEN_ENC", "\"$teleboxTokenEncHex\"")
     }
 
     signingConfigs {
@@ -61,7 +110,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

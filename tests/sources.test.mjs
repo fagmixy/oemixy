@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { encryptBufferAesGcm, decryptBufferAesGcm } from '../scripts/encrypt_release_assets.mjs';
 
 function loadSourceModule(relPath, customHttp) {
   const code = fs.readFileSync(relPath, 'utf8');
@@ -120,3 +121,80 @@ test('index.html and manifest.json enforce OEMixy branding, 6-button topbar, 4-t
   // Horizontal rail panel removed
   assert.equal(html.includes('rail-panel'), false);
 });
+
+test('Release asset encryption, OE_KEY configuration, and R8/ProGuard keep rules are properly wired', () => {
+  const sample = Buffer.from('<html><body>OEMixy Secret UI</body></html>', 'utf8');
+  const testKey = 'my-fixed-oe-secret-key';
+  const encrypted = encryptBufferAesGcm(sample, testKey);
+  assert.equal(encrypted.subarray(0, 8).toString('ascii'), 'OEMXENC1');
+  assert.equal(encrypted.includes('OEMixy Secret UI'), false);
+  const decrypted = decryptBufferAesGcm(encrypted, testKey);
+  assert.equal(decrypted.toString('utf8'), sample.toString('utf8'));
+
+  const proguard = fs.readFileSync('app/proguard-rules.pro', 'utf8');
+  assert.ok(proguard.includes('@android.webkit.JavascriptInterface'));
+  assert.ok(proguard.includes('com.oemixy.app.MainActivity$TvBridge'));
+
+  const gradle = fs.readFileSync('app/build.gradle.kts', 'utf8');
+  assert.ok(gradle.includes('isMinifyEnabled = true'));
+  assert.ok(gradle.includes('isShrinkResources = true'));
+  assert.ok(gradle.includes('System.getenv("OE_KEY")'));
+
+  const workflow = fs.readFileSync('.github/workflows/build-apk.yml', 'utf8');
+  assert.ok(workflow.includes('secrets.OE_KEY'));
+  assert.ok(workflow.includes('scripts/encrypt_release_assets.mjs'));
+
+  const mainKt = fs.readFileSync('app/src/main/java/com/oemixy/app/MainActivity.kt', 'utf8');
+  assert.equal(mainKt.includes('private const val FEBBOX_UI_TOKEN'), false);
+  assert.ok(mainKt.includes('AssetVault.getFebboxToken()'));
+  assert.ok(mainKt.includes('fun getDefaultSourceToken'));
+  assert.ok(mainKt.includes('reqUrl.contains("/logos/")'));
+});
+
+test('All 11 local source logos are bundled, listed in manifest.json, and wired in index.html', () => {
+  const html = fs.readFileSync('app/src/main/assets/index.html', 'utf8');
+  const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+  const expectedLogos = [
+    'tuktukcinema',
+    'cinamana',
+    'cimanow',
+    'akwam',
+    'themoviebox',
+    'anime4up',
+    'telebox',
+    'cimalina',
+    'aflamfree',
+    'oldakwam',
+    'aflamtop'
+  ];
+
+  assert.ok(html.includes('LOCAL_SOURCE_LOGOS'));
+  for (const id of expectedLogos) {
+    assert.ok(fs.existsSync(`app/src/main/assets/logos/${id}.jpg`), `Missing logo file for ${id}`);
+    assert.ok(fs.statSync(`app/src/main/assets/logos/${id}.jpg`).size > 1024, `Empty logo file for ${id}`);
+    assert.ok(manifest.files.includes(`logos/${id}.jpg`), `Missing manifest entry for ${id}`);
+    assert.ok(html.includes(`"${id}"`), `Missing LOCAL_SOURCE_LOGOS entry for ${id}`);
+  }
+});
+
+test('Subtitles, Old Akwam, and 5TV fixes are wired cleanly', () => {
+  const playerKt = fs.readFileSync('app/src/main/java/com/oemixy/app/PlayerActivity.kt', 'utf8');
+  assert.ok(playerKt.includes('DefaultDataSource.Factory(this, okHttpFactory)'));
+  assert.ok(playerKt.includes('SubtitleManager.parseCueFile'));
+  assert.ok(playerKt.includes('SubtitleManager.lookupCuesAt'));
+
+  const subMgrKt = fs.readFileSync('app/src/main/java/com/oemixy/app/SubtitleManager.kt', 'utf8');
+  assert.ok(subMgrKt.includes('fun parseCueFile'));
+  assert.ok(subMgrKt.includes('fun lookupCuesAt'));
+
+  const oldAkwamJs = fs.readFileSync('app/src/main/assets/sources/oldakwam.js', 'utf8');
+  assert.ok(oldAkwamJs.includes('/cat/156/'));
+  assert.ok(oldAkwamJs.includes('/search/${q}'));
+  assert.ok(oldAkwamJs.includes('.sub_episode_links'));
+  assert.ok(oldAkwamJs.includes('json?.direct_link'));
+
+  const fiveTvJs = fs.readFileSync('app/src/main/assets/sources/fivetv.js', 'utf8');
+  assert.ok(fiveTvJs.includes('ftv_71_access_url'));
+  assert.ok(fiveTvJs.includes('data-page'));
+});
+

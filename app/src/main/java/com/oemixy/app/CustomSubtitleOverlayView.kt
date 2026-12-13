@@ -98,12 +98,27 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
     fun setCues(cues: List<Cue>) {
         val cleaned = cues.mapNotNull { cue ->
             val raw = cue.text?.toString()?.trim()
-            if (raw.isNullOrBlank()) null else raw.replace(Regex("<[^>]+>"), "").trim()
+            if (raw.isNullOrBlank()) null
+            else raw.replace(Regex("""\{\\[^}]*\}"""), "").replace(Regex("<[^>]+>"), "").trim()
         }.filter { it.isNotBlank() }
 
-        linesText = cleaned.joinToString("\n")
+        setTextLines(cleaned)
+    }
+
+    fun setTextLines(lines: List<String>) {
+        val nextText = lines.mapNotNull { line ->
+            val clean = line.replace(Regex("""\{\\[^}]*\}"""), "").replace(Regex("<[^>]+>"), "").trim()
+            clean.ifBlank { null }
+        }.joinToString("\n")
+
+        if (nextText == linesText && visibility == (if (nextText.isBlank()) GONE else VISIBLE)) {
+            return
+        }
+        linesText = nextText
         visibility = if (linesText.isBlank()) GONE else VISIBLE
-        invalidate()
+        if (visibility == VISIBLE) {
+            invalidate()
+        }
     }
 
     fun clear() {

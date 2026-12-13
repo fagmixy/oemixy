@@ -81,9 +81,6 @@ class MainActivity : AppCompatActivity() {
         private const val CF_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
         private const val LONG_PRESS_MS = 500L
 
-        private const val FEBBOX_UI_TOKEN =
-            "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3OTY1MDgwODYsIm5iZiI6MTc5NjUwODA4NiwiZXhwIjoxODI3NjEyMTA2LCJkYXRhIjp7InVpZCI6NTYxNzYzLCJ0b2tlbiI6IjY0NzlhNWI2ZmY4NzcxZjU2MTc5Y2M3ODRmODIxYjU0In19.-hseuaePXNENEhZX2EfUwvILeOG6Etf1Tx1uHnppF7k"
-
         @Volatile
         private var forceSoftwareWebLayer = false
     }
@@ -231,14 +228,25 @@ class MainActivity : AppCompatActivity() {
                         val relPart = reqUrl.substringAfter("/sources/").substringBefore("?")
                         val cleanRel = "sources/${relPart.trimStart('/')}"
                         val overrideFile = updateManager.getOverriddenAssetFile(cleanRel)
-                        if (overrideFile != null) {
-                            return runCatching {
-                                WebResourceResponse(
-                                    "application/javascript",
-                                    "UTF-8",
-                                    overrideFile.inputStream()
-                                )
-                            }.getOrNull() ?: super.shouldInterceptRequest(view, request)
+                        val stream = runCatching {
+                            if (overrideFile != null) {
+                                AssetVault.openDecryptedStream(overrideFile.readBytes())
+                            } else {
+                                AssetVault.openAssetDecryptedStream(assets, cleanRel)
+                            }
+                        }.getOrNull()
+                        if (stream != null) {
+                            return WebResourceResponse(
+                                "application/javascript",
+                                "UTF-8",
+                                stream
+                            )
+                        }
+                    }
+                    if (reqUrl.startsWith("file:///android_asset/index.html")) {
+                        val stream = AssetVault.openAssetDecryptedStream(assets, "index.html")
+                        if (stream != null) {
+                            return WebResourceResponse("text/html", "UTF-8", stream)
                         }
                     }
                     if (reqUrl.contains("/fonts/") && reqUrl.contains(".ttf")) {
@@ -252,9 +260,18 @@ class MainActivity : AppCompatActivity() {
                             else -> 0
                         }
                         if (fontRes != 0) {
-                            return runCatching {
-                                WebResourceResponse("font/ttf", null, resources.openRawResource(fontRes))
-                            }.getOrNull() ?: super.shouldInterceptRequest(view, request)
+                            val fontStream = runCatching { assets.open("fonts/$fontName") }.getOrNull()
+                                ?: runCatching { resources.openRawResource(fontRes) }.getOrNull()
+                            if (fontStream != null) {
+                                return WebResourceResponse(
+                                    "font/ttf",
+                                    null,
+                                    200,
+                                    "OK",
+                                    mapOf("Access-Control-Allow-Origin" to "*"),
+                                    fontStream
+                                )
+                            }
                         }
                     }
                     if (reqUrl.contains("oemixy-mark.png")) {
@@ -267,6 +284,25 @@ class MainActivity : AppCompatActivity() {
                                     assets.open("oemixy-mark.png")
                                 )
                             }.getOrNull() ?: super.shouldInterceptRequest(view, request)
+                        }
+                    }
+                    if (reqUrl.contains("/logos/")) {
+                        val logoFile = reqUrl.substringAfter("/logos/").substringBefore("?").trimStart('/')
+                        if (logoFile.isNotEmpty() && !logoFile.contains("..")) {
+                            val lower = logoFile.lowercase()
+                            val mime = when {
+                                lower.endsWith(".png") -> "image/png"
+                                lower.endsWith(".webp") -> "image/webp"
+                                lower.endsWith(".svg") -> "image/svg+xml"
+                                else -> "image/jpeg"
+                            }
+                            val overrideLogo = updateManager.getOverriddenAssetFile("logos/$logoFile")
+                            val stream = runCatching {
+                                overrideLogo?.inputStream() ?: assets.open("logos/$logoFile")
+                            }.getOrNull()
+                            if (stream != null) {
+                                return WebResourceResponse(mime, null, stream)
+                            }
                         }
                     }
                     return super.shouldInterceptRequest(view, request)
@@ -378,9 +414,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun seedDefaultSiteCookies(cm: CookieManager) {
+        val febToken = AssetVault.getFebboxToken()
+        val tbToken = AssetVault.getTeleboxToken()
         runCatching {
-            cm.setCookie("https://www.febbox.com", "ui=$FEBBOX_UI_TOKEN; path=/")
-            cm.setCookie("https://febbox.com", "ui=$FEBBOX_UI_TOKEN; path=/")
+            if (febToken.isNotBlank()) {
+                cm.setCookie("https://www.febbox.com", "ui=$febToken; path=/")
+                cm.setCookie("https://febbox.com", "ui=$febToken; path=/")
+            }
+            if (tbToken.isNotBlank()) {
+                cm.setCookie("https://www.telebox.online", "token=$tbToken; path=/")
+                cm.setCookie("https://telebox.online", "token=$tbToken; path=/")
+            }
             cm.flush()
         }
     }
@@ -513,9 +557,32 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "?v=${updateManager.getEffectiveVersion()}"
             }
-            webView.loadUrl("file://${localHtml.absolutePath}$suffix")
+            val html = runCatching { AssetVault.decryptText(localHtml.readBytes()) }.getOrNull()
+            if (!html.isNullOrBlank()) {
+                val baseDir = localHtml.parentFile?.absolutePath ?: ""
+                webView.loadDataWithBaseURL(
+                    "file://$baseDir/",
+                    html,
+                    "text/html",
+                    "UTF-8",
+                    "file://${localHtml.absolutePath}$suffix"
+                )
+            } else {
+                webView.loadUrl("file://${localHtml.absolutePath}$suffix")
+            }
         } else {
-            webView.loadUrl("file:///android_asset/index.html")
+            val html = AssetVault.readAssetDecryptedText(assets, "index.html")
+            if (!html.isNullOrBlank()) {
+                webView.loadDataWithBaseURL(
+                    "file:///android_asset/",
+                    html,
+                    "text/html",
+                    "UTF-8",
+                    "file:///android_asset/index.html"
+                )
+            } else {
+                webView.loadUrl("file:///android_asset/index.html")
+            }
         }
     }
 
@@ -943,7 +1010,11 @@ class MainActivity : AppCompatActivity() {
                         if (!customHeaders.keys.any { it.equals("Content-Type", true) }) {
                             setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                         }
-                        outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(postBody) }
+                        if (postBody.isEmpty()) {
+                            setFixedLengthStreamingMode(0)
+                        } else {
+                            outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(postBody) }
+                        }
                     }
                 }
 
@@ -1231,6 +1302,15 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 cm.flush()
+            }
+        }
+
+        @JavascriptInterface
+        fun getDefaultSourceToken(sourceId: String): String {
+            return when (sourceId.trim().lowercase()) {
+                "showbox", "febbox" -> AssetVault.getFebboxToken()
+                "telebox" -> AssetVault.getTeleboxToken()
+                else -> ""
             }
         }
 

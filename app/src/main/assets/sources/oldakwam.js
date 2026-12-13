@@ -1,35 +1,44 @@
 (function () {
-  const HOSTS = [
+  const DEFAULT_HOSTS = [
     "https://old.akwam.ss",
-    "https://akwam.ss"
+    "https://old.akwam.to"
   ];
 
   const LOGO_SVG = `<svg viewBox="0 0 64 64" width="38" height="38"><rect width="64" height="64" rx="12" fill="#18120c" stroke="#d9822b" stroke-width="2"/><path d="M18 46L30 16h5l11 30h-6l-2.5-7H26.5L24 46h-6zm10-12h8l-4-11.5L28 34z" fill="#f5b942"/><circle cx="50" cy="14" r="5" fill="#e67e22"/></svg>`;
 
   const DEFAULT_SECTIONS = [
-    { id: "home", title: "الرئيسية", path: "/" },
-    { id: "movies", title: "الأفلام", path: "/movies" },
-    { id: "movies-ar", title: "أفلام عربية", path: "/movies?section=29" },
-    { id: "movies-en", title: "أفلام أجنبية", path: "/movies?section=30" },
-    { id: "movies-in", title: "أفلام هندية", path: "/movies?section=31" },
-    { id: "movies-as", title: "أفلام آسيوية", path: "/movies?section=33" },
-    { id: "series", title: "المسلسلات", path: "/series" },
-    { id: "series-ar", title: "مسلسلات عربية", path: "/series?section=29" },
-    { id: "series-en", title: "مسلسلات أجنبية", path: "/series?section=30" },
-    { id: "series-tr", title: "مسلسلات تركية", path: "/series?section=32" },
-    { id: "shows", title: "التلفزيون والبرامج", path: "/shows" },
-    { id: "recent", title: "أضيف حديثاً", path: "/recent" },
-    { id: "one", title: "الواجهة الكلاسيكية", path: "/one" }
+    { id: "movies-en", title: "1. الأفلام الأجنبية", path: "/cat/156/الأفلام-الاجنبية" },
+    { id: "movies-ar", title: "2. الأفلام العربية", path: "/cat/155/الأفلام-العربية" },
+    { id: "movies-in", title: "3. الأفلام الهندية", path: "/cat/168/الافلام-الهندية" },
+    { id: "movies-bluray", title: "4. أفلام فائقة الدقة", path: "/cat/183/الافلام-فائقة-الدقة-Blu-ray" },
+    { id: "series-en", title: "5. المسلسلات الأجنبية", path: "/cat/166/المسلسلات-الاجنبية" },
+    { id: "series-ar", title: "6. المسلسلات العربية", path: "/cat/80/المسلسلات-العربية" },
+    { id: "series-as", title: "7. المسلسلات الآسيوية", path: "/cat/185/المسلسلات-الاسيوية" },
+    { id: "series-dub", title: "8. المسلسلات المدبلجة", path: "/cat/190/المسلسلات-المدبلجة" },
+    { id: "anime", title: "9. الأنمي", path: "/cat/83/الانمي" },
+    { id: "shows", title: "10. البرامج التلفزيونية", path: "/cat/81/البرامج-التلفزيونية" },
+    { id: "wwe", title: "11. المصارعة الحرة", path: "/cat/88/المصارعة-الحرة" },
+    { id: "plays", title: "12. مسرحيات", path: "/cat/149/مسرحيات" },
+    { id: "docs", title: "13. أفلام وثائقية", path: "/cat/94/افلام-وثائقية" }
   ];
 
   const U = () => window.OEMixyUtils;
-  let activeHost = HOSTS[0];
+  let activeHost = DEFAULT_HOSTS[0];
   let cachedSections = null;
 
-  async function fetchOldAkwam(pathOrUrl, { forceWebView = false, timeoutMs = 10000 } = {}) {
+  function getHosts() {
+    return U()?.resolveSourceHosts?.("oldakwam", DEFAULT_HOSTS) || DEFAULT_HOSTS;
+  }
+
+  function isBlocked(body) {
+    return /cf-chl|just a moment|challenges\.cloudflare|attention required/i.test(String(body || ""));
+  }
+
+  async function fetchOldAkwam(pathOrUrl, { forceWebView = false, timeoutMs = 11000 } = {}) {
     const http = window.OEMixyHttp;
     const isAbs = /^https?:\/\//i.test(pathOrUrl);
-    const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...HOSTS.filter((h) => h !== activeHost)];
+    const allHosts = getHosts();
+    const hosts = isAbs ? [new URL(pathOrUrl).origin] : [activeHost, ...allHosts.filter((h) => h !== activeHost)];
 
     let lastErr = null;
     for (const host of hosts) {
@@ -41,7 +50,7 @@
           headers: { Referer: `${host}/` }
         });
         const body = res?.body || "";
-        const isCf = /cf-chl|just a moment|challenges\.cloudflare|attention required/i.test(body);
+        const isCf = isBlocked(body);
         if (res && res.ok && !isCf && body.length > 500) {
           try {
             activeHost = new URL(res.url || target).origin;
@@ -56,7 +65,7 @@
             timeoutMs: 22000,
             headers: { Referer: `${host}/` }
           });
-          if (wv && wv.ok && wv.body && wv.body.length > 500 && !/just a moment|cf-chl/i.test(wv.body)) {
+          if (wv && wv.ok && wv.body && wv.body.length > 500 && !isBlocked(wv.body)) {
             try {
               activeHost = new URL(wv.url || host).origin;
             } catch (_) {
@@ -72,9 +81,9 @@
     throw lastErr || new Error("تعذر الاتصال بموقع أكوام القديم");
   }
 
-  function parseItemsFromDoc(doc, baseUrl) {
+  function parseItemsFromDoc(doc, baseUrl, sectionPath = "") {
     const boxes = doc.querySelectorAll(
-      ".subject_box, .box_item, .widget-body .entry-box.entry-box-1, .entry-box.entry-box-1, .entry-box, .tags_box a, .search_results .row > div"
+      ".subject_box, .tags_box, .box_item, .widget-body .entry-box.entry-box-1, .entry-box"
     );
     const items = [];
     const seen = new Set();
@@ -82,36 +91,35 @@
     for (const box of boxes) {
       const linkEl = box.tagName === "A"
         ? box
-        : (box.querySelector(".entry-title a, h3 a, h2 a, .subject_title a, a.box, a[href]"));
+        : (box.querySelector("a[href]"));
       const href = U().absUrl(linkEl?.getAttribute("href") || "", baseUrl);
-      if (!href || seen.has(href) || /login|register|contactus|dmca|ad-policy|\/section\/?#$/i.test(href)) continue;
+      if (!href || seen.has(href) || /login|register|contactus|dmca|ad-policy|\/cat\/|\/news|\/tv|\/live|\/radio/i.test(href)) continue;
       if (/^https?:\/\/[^/]+\/?$/.test(href)) continue;
       seen.add(href);
 
-      const imgEl = box.querySelector(".entry-image img, .subject_img img, img");
+      const imgEl = box.querySelector("img");
+      const bgStyle = box.querySelector(".tag_box_image")?.getAttribute("style") || "";
+      const bgMatch = bgStyle.match(/url\(['"]?([^'")]+)['"]?\)/i);
+
+      const titleEl = box.querySelector(".subject_title h3, .entry-title a, h1, h3, h2");
       const title = U().cleanText(
-        box.querySelector(".entry-title a, .subject_title, h3, h2")?.textContent ||
+        titleEl?.textContent ||
         linkEl?.getAttribute("title") ||
-        linkEl?.textContent ||
         imgEl?.getAttribute("alt") ||
+        linkEl?.textContent ||
         ""
       );
       if (!title || title.length < 2) continue;
 
       const poster = U().cleanPoster(
-        imgEl?.getAttribute("data-src") || imgEl?.getAttribute("data-original") || imgEl?.getAttribute("src"),
+        imgEl?.getAttribute("data-src") || imgEl?.getAttribute("data-original") || imgEl?.getAttribute("src") || (bgMatch && bgMatch[1]),
         baseUrl
       );
-      const rating = U().cleanText(box.querySelector(".labels .label.rating, .rate")?.textContent || "");
-      const quality = U().extractQuality(
-        box.querySelector(".labels .label.quality, .quality")?.textContent || title
-      ) || U().cleanText(box.querySelector(".labels .label.quality")?.textContent || "");
-      const epHint = U().cleanText(box.querySelector(".labels .label.series")?.textContent || "");
-      const tags = Array.from(box.querySelectorAll(".entry-body .badge, .subject_tags span"))
-        .map((b) => U().cleanText(b.textContent))
-        .filter(Boolean);
-      const year = U().extractYear(tags.join(" "), title);
-      const isSeries = /\/(series|shows|episodes?|season)\//i.test(href) || Boolean(epHint) || /مسلسل|موسم|حلقة/.test(title);
+      const desc = U().cleanText(box.querySelector(".subject_title .desc")?.textContent || "");
+      const quality = U().extractQuality(`${title} ${desc}`) || "HD";
+      const year = U().extractYear(title, desc);
+      const isSeriesCat = /\/cat\/(?:80|166|185|190|83)\//.test(sectionPath);
+      const isSeries = isSeriesCat || /\/(series|shows|episodes?|season)\//i.test(href) || /مسلسل|موسم|حلقة|انمي|أنمي/.test(title);
 
       items.push({
         id: href,
@@ -121,10 +129,10 @@
         year,
         url: href,
         poster,
-        rating: rating ? `${rating} ★` : "",
-        quality: quality || "HD",
-        genre: tags.join(" • "),
-        story: ""
+        rating: "",
+        quality,
+        genre: "",
+        story: desc
       });
     }
     return items;
@@ -136,11 +144,11 @@
     const pushSec = (title, path) => {
       const cleanTitle = U().cleanText(title);
       if (!cleanTitle || cleanTitle.length > 42 || !path || path.startsWith("#") || path.startsWith("javascript")) return;
-      if (/login|register|contactus|dmca|ad-policy|favorite|notifications/i.test(path)) return;
+      if (/login|register|contactus|dmca|ad-policy|favorite|notifications|news|live|tv|radio/i.test(path)) return;
       let rel = path;
       try {
         const u = new URL(path, activeHost);
-        rel = u.pathname + u.search;
+        rel = decodeURIComponent(u.pathname) + u.search;
       } catch (_) {}
       const key = rel.toLowerCase();
       if (seen.has(key)) return;
@@ -148,126 +156,108 @@
       out.push({ id: key, title: cleanTitle, path: rel });
     };
 
-    const anchors = doc.querySelectorAll("nav a[href], .menu-header a[href], .main-categories-list a[href], .dropdown-menu a[href], .sections_menu a[href], header a[href]");
+    for (const def of DEFAULT_SECTIONS) pushSec(def.title, def.path);
+    const anchors = doc.querySelectorAll(".main_menu a[href*='/cat/'], nav a[href*='/cat/']");
     for (const a of anchors) {
       const href = a.getAttribute("href") || "";
-      if (/\/(movies|series|shows|recent|section|category|cat)\b/i.test(href)) {
+      if (/\/cat\//i.test(href)) {
         pushSec(a.textContent, href);
       }
     }
-    for (const def of DEFAULT_SECTIONS) pushSec(def.title, def.path);
     return out;
   }
 
-  async function resolveWatchLink(watchPageUrl, qualityLabel) {
+  async function resolveDownloadOrWatch(dlPageUrl, labelHint) {
+    const out = [];
+    const seen = new Set();
+    const cleanHint = U().cleanText(labelHint || "");
+    const qHint = U().extractQuality(cleanHint || dlPageUrl) || "HD";
+
+    const pushStream = (rawUrl, serverLabel, isDownload = false, referer = dlPageUrl) => {
+      let abs = U().absUrl(rawUrl, activeHost);
+      if (!abs) return;
+      if (abs.startsWith("http://") && !/localhost|127\.0\.0\.1/.test(abs)) {
+        abs = abs.replace(/^http:\/\//i, "https://");
+      }
+      if (seen.has(abs)) return;
+      seen.add(abs);
+      const q = U().extractQuality(abs) || qHint;
+      out.push({
+        server: serverLabel,
+        url: abs,
+        quality: q,
+        isDownload,
+        headers: { Referer: referer || dlPageUrl }
+      });
+    };
+
     try {
-      const page1 = await fetchOldAkwam(watchPageUrl, { timeoutMs: 8500 });
-      const doc1 = U().parseHtml(page1.html);
-      const found = [];
-      const seen = new Set();
+      // 1. Seed session cookies with GET if needed, then POST to old.akwam.ss/download/... JSON API
+      let pageRes = null;
+      try {
+        pageRes = await fetchOldAkwam(dlPageUrl, { timeoutMs: 8500 });
+      } catch (_) {}
 
-      const pushMedia = (mediaUrl, label, isDl = false) => {
-        const abs = U().absUrl(mediaUrl, page1.baseUrl);
-        if (!abs || seen.has(abs)) return;
-        seen.add(abs);
-        found.push({
-          server: label,
-          url: abs,
-          quality: qualityLabel || U().extractQuality(abs) || "HD",
-          isDownload: isDl,
-          headers: { Referer: page1.url || watchPageUrl }
-        });
-      };
-
-      for (const el of doc1.querySelectorAll("video source[src], video[src], a[href*='.mp4'], a[href*='.mkv'], a[href*='.m3u8']")) {
-        const u = el.getAttribute("src") || el.getAttribute("href") || "";
-        if (/\.(mp4|mkv|m3u8)(\?|$)/i.test(u)) {
-          const sAttr = el.getAttribute("size");
-          pushMedia(u, `أكوام القديم • ${sAttr ? `${sAttr}p` : (qualityLabel || "HD")}`);
+      const http = window.OEMixyHttp;
+      const postRes = await http.request(dlPageUrl, {
+        method: "POST",
+        body: "",
+        timeoutMs: 9500,
+        headers: {
+          Referer: dlPageUrl,
+          Origin: new URL(dlPageUrl).origin,
+          "X-Requested-With": "XMLHttpRequest"
         }
-      }
-      if (found.length) return found;
+      });
 
-      // Old Akwam /link/ -> /watch/ or /download/ chain
-      const stepLinks = [];
-      for (const el of doc1.querySelectorAll("a[href*='/link/'], a.download-link[href], a[href*='/watch/']")) {
-        const u = U().absUrl(el.getAttribute("href") || "", page1.baseUrl);
-        if (u && u !== watchPageUrl && !stepLinks.includes(u)) stepLinks.push(u);
+      if (postRes?.body) {
+        try {
+          const json = JSON.parse(postRes.body);
+          if (json?.direct_link && /^https?:\/\//i.test(json.direct_link)) {
+            pushStream(
+              json.direct_link,
+              `أكوام القديم • مباشر (${qHint})`,
+              false,
+              dlPageUrl
+            );
+          }
+          if (json?.hash_data) {
+            const slug = dlPageUrl.split("/").filter(Boolean).pop() || "watch";
+            const origin = new URL(dlPageUrl).origin;
+            const watchUrl = `${origin}/watching/${json.hash_data}/${slug}`;
+            try {
+              const wPage = await fetchOldAkwam(watchUrl, { timeoutMs: 8500 });
+              const wDoc = U().parseHtml(wPage.html);
+              for (const s of wDoc.querySelectorAll("video source[src], video[src]")) {
+                const src = s.getAttribute("src") || "";
+                if (/\.(mp4|mkv|m3u8)(\?|$)/i.test(src)) {
+                  pushStream(src, `أكوام القديم • مشاهدة (${qHint})`, false, watchUrl);
+                }
+              }
+              if (!out.length) {
+                const rawWatch = wPage.html.match(/https?:\/\/[^"'<>\s\\]+\.(?:mp4|mkv|m3u8)(?:\?[^"'<>\s\\]*)?/i);
+                if (rawWatch) {
+                  pushStream(rawWatch[0], `أكوام القديم • مشاهدة (${qHint})`, false, watchUrl);
+                }
+              }
+            } catch (_) {}
+          }
+        } catch (_) {}
       }
-      const m = page1.html.match(/https?:\/\/[^"'<>]+\/link\/[^"'<>]+/i);
-      if (m && !stepLinks.includes(m[0])) stepLinks.push(m[0]);
 
-      for (const stepUrl of stepLinks.slice(0, 3)) {
-        const page2 = await fetchOldAkwam(stepUrl, { timeoutMs: 8000 });
-        const doc2 = U().parseHtml(page2.html);
-        const goEl = doc2.querySelector("a.download-link[href], a[href*='/watch/'], a[href*='/download/'], a[href*='.mp4'], a[href*='.mkv']");
-        const goHref = U().absUrl(goEl?.getAttribute("href") || "", page2.baseUrl);
-        if (!goHref) continue;
-        if (/\.(mp4|mkv|m3u8)(\?|$)/i.test(goHref)) {
-          pushMedia(goHref, `أكوام القديم • ${qualityLabel || "HD"}`, goHref.includes("/download"));
-          return found;
-        }
-        const page3 = await fetchOldAkwam(goHref, { timeoutMs: 8000 });
-        const doc3 = U().parseHtml(page3.html);
-        for (const s of doc3.querySelectorAll("video source[src], a[href*='.mp4'], a[href*='.mkv'], a[href*='.m3u8'], a.link[href]")) {
-          const mediaUrl = U().absUrl(s.getAttribute("src") || s.getAttribute("href") || "", page3.baseUrl);
-          if (/\.(mp4|mkv|m3u8)(\?|$)/i.test(mediaUrl)) {
-            const sizeAttr = s.getAttribute("size") || qualityLabel || "HD";
-            pushMedia(mediaUrl, `أكوام القديم • ${String(sizeAttr).endsWith("p") ? sizeAttr : `${sizeAttr}p`}`);
+      // 2. Fallback HTML scan from GET page if POST JSON didn't yield links
+      if (!out.length && pageRes?.html) {
+        const doc = U().parseHtml(pageRes.html);
+        for (const a of doc.querySelectorAll("video source[src], video[src], a.download_button[href], a[href*='.mp4'], a[href*='.mkv'], a[href*='.m3u8']")) {
+          const u = a.getAttribute("src") || a.getAttribute("href") || "";
+          if (/\.(mp4|mkv|m3u8)(\?|$)/i.test(u)) {
+            pushStream(u, `أكوام القديم • ${qHint}`);
           }
         }
-        if (found.length) return found;
-      }
-
-      // Raw script URL scan fallback
-      const rawMatches = [...page1.html.matchAll(/https?:\/\/[^"'<>\s\\]+\.(?:mp4|mkv|m3u8)(?:\?[^"'<>\s\\]*)?/gi)];
-      for (const rm of rawMatches) {
-        if (!/trailer|preview|logo/i.test(rm[0])) {
-          pushMedia(rm[0], `أكوام القديم • ${qualityLabel || "مباشر"}`);
-        }
-      }
-      return found;
-    } catch (_) {
-      return [];
-    }
-  }
-
-  async function resolveDownloadLink(dlPageUrl, labelHint) {
-    try {
-      const page1 = await fetchOldAkwam(dlPageUrl, { timeoutMs: 8500 });
-      const doc1 = U().parseHtml(page1.html);
-      const direct = [];
-      const seen = new Set();
-
-      for (const a of doc1.querySelectorAll("a[href*='.mp4'], a[href*='.mkv'], a[href*='.m3u8'], video source[src], a.download-link[href], a.direct_link[href]")) {
-        const href = U().absUrl(a.getAttribute("href") || a.getAttribute("src") || "", page1.baseUrl);
-        if (!href || seen.has(href)) continue;
-        seen.add(href);
-        if (/\/link\/|\/download\//i.test(href) && !/\.(mp4|mkv|m3u8)/i.test(href)) {
-          const nested = await resolveWatchLink(href, labelHint);
-          for (const n of nested) direct.push({ ...n, isDownload: true });
-          continue;
-        }
-        const qMatch = href.match(/\.(\d{3,4})\./) || String(labelHint || "").match(/(\d{3,4}p?)/i);
-        const q = qMatch ? (String(qMatch[1]).endsWith("p") ? qMatch[1] : `${qMatch[1]}p`) : "تحميل مباشر";
-        direct.push({
-          server: `تحميل مباشر • ${q}${labelHint ? ` (${labelHint})` : ""}`,
-          url: href,
-          quality: q,
-          isDownload: true,
-          headers: { Referer: page1.url || dlPageUrl }
-        });
-      }
-
-      if (direct.length) return direct;
-
-      const shortLink = doc1.querySelector("a.link[href*='/link/'], a[href*='/link/']")?.getAttribute("href");
-      if (shortLink) {
-        const nested = await resolveWatchLink(shortLink, labelHint);
-        return nested.map((n) => ({ ...n, isDownload: true }));
       }
     } catch (_) {}
-    return [];
+
+    return out;
   }
 
   window.OEMixySources = window.OEMixySources || {};
@@ -276,6 +266,7 @@
     name: "أكوام القديم • Old Akwam",
     shortName: "أكوام القديم",
     logo: LOGO_SVG,
+    hosts: DEFAULT_HOSTS,
     desc: "الأرشيف الكلاسيكي لأكوام (old.akwam.ss) أفلام ومسلسلات وبرامج بروابط مباشرة.",
 
     async getSections() {
@@ -290,17 +281,18 @@
     },
 
     async getItems(section, page = 1) {
-      const path = section?.path || "/movies";
-      const sep = path.includes("?") ? "&" : "?";
-      const target = page > 1 ? `${path}${sep}page=${page}` : path;
-      const res = await fetchOldAkwam(target, { timeoutMs: 10000 });
-      return parseItemsFromDoc(U().parseHtml(res.html), res.baseUrl);
+      const path = section?.path || DEFAULT_SECTIONS[0].path;
+      const cleanPath = path.replace(/\/+$/, "");
+      const target = page > 1 ? `${cleanPath}/page/${page}` : path;
+      const res = await fetchOldAkwam(target, { timeoutMs: 10500 });
+      return parseItemsFromDoc(U().parseHtml(res.html), res.baseUrl, path);
     },
 
     async search(query) {
       const q = encodeURIComponent(String(query || "").trim());
-      const res = await fetchOldAkwam(`/search?q=${q}`, { timeoutMs: 10000 });
-      return parseItemsFromDoc(U().parseHtml(res.html), res.baseUrl);
+      if (!q) return [];
+      const res = await fetchOldAkwam(`/search/${q}`, { timeoutMs: 10500 });
+      return parseItemsFromDoc(U().parseHtml(res.html), res.baseUrl, "/search");
     },
 
     async getDetails(item) {
@@ -309,15 +301,15 @@
       const res = await fetchOldAkwam(url, { timeoutMs: 9500 });
       const doc = U().parseHtml(res.html);
 
-      const title = U().cleanText(doc.querySelector("h1.entry-title, h1.sub_title, h1")?.textContent || item?.title || "");
+      const title = U().cleanText(doc.querySelector(".sub_title h1, h1.entry-title, h1")?.textContent || item?.title || "");
       const poster = U().cleanPoster(
-        doc.querySelector(".movie-cover img, .subject_img img, .poster img")?.getAttribute("data-src") ||
-        doc.querySelector(".movie-cover img, .subject_img img, .poster img")?.getAttribute("src") ||
+        doc.querySelector(".sub_img img, .movie-cover img, .subject_img img, .poster img")?.getAttribute("data-src") ||
+        doc.querySelector(".sub_img img, .movie-cover img, .subject_img img, .poster img")?.getAttribute("src") ||
         item?.poster,
         res.baseUrl
       );
       const story = U().cleanText(
-        doc.querySelector(".widget-body h2 > div, .widget-body .text-white.font-size-18, .sub_desc, .widget-body p")?.textContent ||
+        doc.querySelector("#sub-description, .sub_desc, .widget-body h2 > div, .widget-body p")?.textContent ||
         doc.querySelector('meta[name="description"]')?.getAttribute("content") ||
         item?.story ||
         ""
@@ -325,25 +317,43 @@
 
       const episodes = [];
       const seenEp = new Set();
-      const epRows = doc.querySelectorAll("#series-episodes .bg-primary2, .sub_episode_links a[href], .episodes-list a[href]");
-      epRows.forEach((row, idx) => {
-        const epLink = row.tagName === "A" ? row : (row.querySelector("h2.font-size-18 a, h2 a, a[href*='/episode/'], a[href]"));
-        const href = U().absUrl(epLink?.getAttribute("href") || "", res.baseUrl);
-        if (!href || seenEp.has(href)) return;
+
+      // Old Akwam lists series episodes as .sub_episode_links .direct_link_box with /download/<hash>/<slug>
+      const epBoxes = doc.querySelectorAll(".sub_episode_links .direct_link_box");
+      for (const box of epBoxes) {
+        const dlAnchor = box.querySelector("a.download_btn[href], a[href*='/download/']");
+        const href = U().absUrl(dlAnchor?.getAttribute("href") || "", res.baseUrl);
+        if (!href || seenEp.has(href)) continue;
         seenEp.add(href);
-        const epTitle = U().cleanText(epLink?.textContent || "") || `الحلقة ${episodes.length + 1}`;
-        const thumb = U().cleanPoster(
-          row.querySelector?.("img")?.getAttribute("data-src") || row.querySelector?.("img")?.getAttribute("src"),
-          res.baseUrl
-        ) || poster;
+
+        const epHeading = U().cleanText(box.querySelector(".sub_epsiode_title, h2")?.textContent || "");
+        const fileTitle = U().cleanText(box.querySelector(".sub_file_title")?.textContent || "");
+        const epTitle = epHeading || fileTitle || `الحلقة ${episodes.length + 1}`;
         episodes.push({
           number: episodes.length + 1,
           title: epTitle,
           url: href,
-          poster: thumb,
+          poster,
           story
         });
-      });
+      }
+
+      // Secondary check for classic episode page anchors if any
+      if (!episodes.length) {
+        const epRows = doc.querySelectorAll("#series-episodes .bg-primary2 a[href], .episodes-list a[href]");
+        for (const a of epRows) {
+          const href = U().absUrl(a.getAttribute("href") || "", res.baseUrl);
+          if (!href || seenEp.has(href)) continue;
+          seenEp.add(href);
+          episodes.push({
+            number: episodes.length + 1,
+            title: U().cleanText(a.textContent || "") || `الحلقة ${episodes.length + 1}`,
+            url: href,
+            poster,
+            story
+          });
+        }
+      }
 
       return {
         ...item,
@@ -357,51 +367,36 @@
     async getStreams(item) {
       const targetUrl = typeof item === "string" ? item : item?.url;
       if (!targetUrl) return [];
+
+      // Episode entries on Old Akwam pass /download/<hash>/<slug> directly
+      if (/\/download\//i.test(targetUrl)) {
+        return resolveDownloadOrWatch(targetUrl, item?.title || "");
+      }
+
       const res = await fetchOldAkwam(targetUrl, { timeoutMs: 9500 });
       const doc = U().parseHtml(res.html);
 
       const tasks = [];
-      const directSeen = new Set();
-      const buttons = doc.querySelectorAll(
-        "a.link-btn[href], a[href*='/watch/'], a[href*='/download/'], a[href*='/link/'], .sub_direct_links a[href], .download_button a[href]"
-      );
+      const seenHref = new Set();
 
-      for (const a of buttons) {
-        const href = U().absUrl(a.getAttribute("href") || "", res.baseUrl);
-        if (!href || directSeen.has(href)) continue;
-        directSeen.add(href);
-
-        const tabPane = a.closest?.(".tab-pane");
-        const tabId = tabPane?.getAttribute("id") || "";
-        const qTab = tabId ? U().cleanText(doc.querySelector(`a[href="#${tabId}"]`)?.textContent || "") : "";
-        const btnText = U().cleanText(a.textContent || "");
-        const qualityLabel = qTab || btnText;
-
-        if (/\.(mp4|mkv|m3u8)(\?|$)/i.test(href)) {
-          tasks.push(Promise.resolve([{
-            server: `أكوام القديم • ${qualityLabel || "مباشر"}`,
-            url: href,
-            quality: U().extractQuality(qualityLabel || href) || "HD",
-            isDownload: /download/i.test(btnText),
-            headers: { Referer: targetUrl }
-          }]));
-        } else if (href.includes("/download/")) {
-          tasks.push(resolveDownloadLink(href, qualityLabel));
-        } else {
-          tasks.push(resolveWatchLink(href, qualityLabel));
-        }
+      const directBoxes = doc.querySelectorAll(".sub_direct_links .direct_link_box, .sub_episode_links .direct_link_box");
+      for (const box of directBoxes) {
+        const fileHint = U().cleanText(box.querySelector(".sub_file_title")?.textContent || "");
+        const dlEl = box.querySelector("a.download_btn[href], a[href*='/download/'], a[href*='/watch/']");
+        const href = U().absUrl(dlEl?.getAttribute("href") || "", res.baseUrl);
+        if (!href || seenHref.has(href)) continue;
+        seenHref.add(href);
+        tasks.push(resolveDownloadOrWatch(href, fileHint || dlEl?.textContent || item?.title));
       }
 
-      // Direct iframe fallback inside Old Akwam pages
-      for (const ifr of doc.querySelectorAll("iframe[src], iframe[data-src]")) {
-        const src = U().absUrl(ifr.getAttribute("data-src") || ifr.getAttribute("src") || "", res.baseUrl);
-        if (!src || directSeen.has(src) || /about:blank|google|facebook/i.test(src)) continue;
-        directSeen.add(src);
-        tasks.push(U().withTimeout(
-          U().resolveEmbedUrl(src, targetUrl, "مشغل أكوام القديم", "HD"),
-          6500,
-          [{ server: "مشغل أكوام القديم", url: src, quality: "HD", headers: { Referer: targetUrl } }]
-        ));
+      if (!tasks.length) {
+        const buttons = doc.querySelectorAll("a.download_btn[href], a[href*='/download/'], a[href*='/watch/']");
+        for (const a of buttons) {
+          const href = U().absUrl(a.getAttribute("href") || "", res.baseUrl);
+          if (!href || seenHref.has(href)) continue;
+          seenHref.add(href);
+          tasks.push(resolveDownloadOrWatch(href, a.textContent || item?.title));
+        }
       }
 
       const settled = await Promise.allSettled(tasks);

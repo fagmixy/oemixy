@@ -115,6 +115,112 @@
     return items;
   }
 
+  async function fetchSigned5tvEmbedUrl(baseUrl, pageUrl, objectId, serverId) {
+    if (!objectId || !serverId) return "";
+    const http = window.OEMixyHttp;
+    const ajaxUrl = U().absUrl("/wp-admin/admin-ajax.php", baseUrl);
+    const body = `action=ftv_71_access_url&object_id=${encodeURIComponent(objectId)}&server_id=${encodeURIComponent(serverId)}&server_type=watch`;
+    try {
+      const res = await http.request(ajaxUrl, {
+        method: "POST",
+        body,
+        timeoutMs: 9000,
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          Referer: pageUrl,
+          Origin: baseUrl
+        }
+      });
+      if (res?.body) {
+        const json = JSON.parse(res.body);
+        if (json?.success && json?.data?.url) {
+          return String(json.data.url).replace(/\\\//g, "/").replace(/&amp;/g, "&");
+        }
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  async function resolve5tvEmbed(embedUrl, pageUrl, label) {
+    if (!embedUrl) return [];
+    const http = window.OEMixyHttp;
+    const cleanEmbed = String(embedUrl).replace(/&amp;/g, "&");
+    let embedOrigin = "";
+    try { embedOrigin = new URL(cleanEmbed).origin; } catch (_) {}
+
+    // Try 5TV's custom Inertia (71stream) and Ultra4Vid (ult4vid/ultra4vid) embed pages first
+    try {
+      const res = await http.request(cleanEmbed, {
+        timeoutMs: 9000,
+        headers: { Referer: pageUrl || `${activeHost}/` }
+      });
+      const body = res?.body || "";
+      if (body && body.length > 200) {
+        // 1. 71Stream Inertia JSON data-page="... props.url ..."
+        const dp = body.match(/data-page=["']([^"']+)["']/i);
+        if (dp) {
+          try {
+            const decoded = dp[1]
+              .replace(/&quot;/g, '"')
+              .replace(/&#039;/g, "'")
+              .replace(/&amp;/g, "&")
+              .replace(/\\\//g, "/");
+            const pageJson = JSON.parse(decoded);
+            const propsUrl = pageJson?.props?.url;
+            if (propsUrl && /^https?:\/\//i.test(propsUrl)) {
+              const q = U().extractQuality(pageJson?.props?.title || propsUrl) || "HD";
+              return [{
+                server: `${label} (${q})`,
+                url: propsUrl,
+                quality: q,
+                headers: { Referer: embedOrigin ? `${embedOrigin}/` : cleanEmbed }
+              }];
+            }
+          } catch (_) {}
+        }
+
+        // 2. Ultra4Vid / HTML5 <source src="...mp4?exp=...&amp;sig=...">
+        const cleanHtml = body.replace(/\\\//g, "/").replace(/&amp;/g, "&");
+        const doc = U().parseHtml(cleanHtml);
+        const found = [];
+        const seenSrc = new Set();
+        for (const s of doc.querySelectorAll("video source[src], video[src]")) {
+          const src = (s.getAttribute("src") || "").replace(/&amp;/g, "&").trim();
+          if (!src || !/^https?:\/\//i.test(src) || seenSrc.has(src)) continue;
+          seenSrc.add(src);
+          const q = s.getAttribute("size")
+            ? `${s.getAttribute("size")}p`
+            : (U().extractQuality(s.getAttribute("label") || src) || "HD");
+          found.push({
+            server: `${label} • ${q}`,
+            url: src,
+            quality: q,
+            headers: { Referer: embedOrigin ? `${embedOrigin}/` : cleanEmbed }
+          });
+        }
+        if (found.length) return found;
+
+        const m = cleanHtml.match(/https?:\/\/[^"'<>\s\\]+\.(?:mp4|m3u8|mkv)(?:\?[^"'<>\s\\]*)?/gi);
+        if (m) {
+          for (const candidate of m) {
+            if (!/\/ads\/|sample|thumb|sprite/i.test(candidate)) {
+              return [{
+                server: label,
+                url: candidate,
+                quality: U().extractQuality(candidate) || "HD",
+                headers: { Referer: embedOrigin ? `${embedOrigin}/` : cleanEmbed }
+              }];
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    // Generic fallback resolver (StreamTape, Dood, Ok.ru, Vidara, etc.)
+    const generic = await U().resolveEmbedUrl(cleanEmbed, pageUrl, label, U().extractQuality(label) || "HD");
+    return Array.isArray(generic) ? generic : [];
+  }
+
   window.OEMixySources = window.OEMixySources || {};
   window.OEMixySources.fivetv = {
     id: "fivetv",
@@ -204,35 +310,47 @@
       const targetUrl = typeof item === "string" ? item : item?.url;
       if (!targetUrl) return [];
       const res = await fetch5tv(targetUrl, {
-        forceWebView: true,
-        timeoutMs: 16000,
-        waitSelector: "[data-server-url], [data-url], [data-src], iframe[src]"
+        timeoutMs: 12000,
+        waitSelector: ".ftv-watch-tab, [data-server-url], iframe[src]"
       });
       const doc = U().parseHtml(res.html);
 
+      const serversSection = doc.querySelector(".ftv-media-servers");
+      const objectId = serversSection?.getAttribute("data-history-object-id") ||
+        (res.html.match(/"objectId"\s*:\s*(\d+)/)?.[1] || "");
+
       const tasks = [];
       const seen = new Set();
-      const add = (rawUrl, label, isDownload = false) => {
-        const u = U().absUrl(rawUrl, res.baseUrl);
-        if (!u || seen.has(u) || u.includes("about:blank")) return;
-        seen.add(u);
-        const q = U().extractQuality(label) || (isDownload ? "تحميل" : "HD");
-        const fallback = [{ server: label, url: u, quality: q, isDownload, headers: { Referer: targetUrl } }];
-        tasks.push(
-          U().withTimeout(
-            U().resolveEmbedUrl(u, targetUrl, label, q).then((arr) => (Array.isArray(arr) && arr.length ? arr : fallback)),
-            6500,
-            fallback
-          )
-        );
-      };
 
-      for (const el of doc.querySelectorAll("[data-server-url], [data-url], [data-src], [data-embed], iframe[src]")) {
-        const u = el.getAttribute("data-server-url") || el.getAttribute("data-url") || el.getAttribute("data-src") || el.getAttribute("data-embed") || el.getAttribute("src");
-        if (u) add(u, U().cleanText(el.textContent || "") || "5TV Server");
+      // Primary: .ftv-watch-tab buttons require signed token via POST /wp-admin/admin-ajax.php (ftv_71_access_url)
+      for (const btn of doc.querySelectorAll(".ftv-watch-tab[data-server-url], [data-server-url]")) {
+        const rawUrl = U().absUrl(btn.getAttribute("data-server-url") || "", res.baseUrl);
+        const serverId = btn.getAttribute("data-server-id") || "";
+        const isVip = btn.getAttribute("data-server-vip") === "1";
+        if (!rawUrl || isVip || seen.has(`${serverId}:${rawUrl}`)) continue;
+        seen.add(`${serverId}:${rawUrl}`);
+
+        const label = U().cleanText(btn.textContent || "").replace(/^\d+\s*/, "").trim() || "5TV Server";
+        tasks.push((async () => {
+          let embedUrl = rawUrl;
+          if (/71stream\.|ult4vid\.|ultra4vid\./i.test(rawUrl) && objectId && serverId) {
+            const signed = await fetchSigned5tvEmbedUrl(res.baseUrl, targetUrl, objectId, serverId);
+            if (signed) embedUrl = signed;
+          }
+          return resolve5tvEmbed(embedUrl, targetUrl, label);
+        })());
       }
-      for (const a of doc.querySelectorAll(".ftv-downloads a[href], a.download[href]")) {
-        add(a.getAttribute("href"), `تحميل • ${U().cleanText(a.textContent) || "مباشر"}`, true);
+
+      // Secondary: direct iframe/embed/download selectors
+      for (const el of doc.querySelectorAll("[data-url], [data-src], [data-embed], iframe[src]")) {
+        const u = U().absUrl(
+          el.getAttribute("data-url") || el.getAttribute("data-src") || el.getAttribute("data-embed") || el.getAttribute("src") || "",
+          res.baseUrl
+        );
+        if (!u || u.includes("about:blank") || seen.has(u)) continue;
+        seen.add(u);
+        const label = U().cleanText(el.textContent || "") || "5TV Server";
+        tasks.push(resolve5tvEmbed(u, targetUrl, label));
       }
 
       const settled = await Promise.allSettled(tasks);

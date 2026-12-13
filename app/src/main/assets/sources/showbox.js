@@ -18,7 +18,15 @@
   let activeHost = DEFAULT_HOSTS[0];
 
   function getFebToken() {
-    return (U()?.getSourceToken?.("showbox", "") || DEFAULT_FEBBOX_TOKEN).trim();
+    const custom = U()?.getSourceToken?.("showbox", "");
+    if (custom) return String(custom).trim();
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.getDefaultSourceToken === "function") {
+        const nativeTok = window.AndroidBridge.getDefaultSourceToken("showbox");
+        if (nativeTok) return String(nativeTok).trim();
+      }
+    } catch (_) {}
+    return DEFAULT_FEBBOX_TOKEN.trim();
   }
 
   function getHosts() {

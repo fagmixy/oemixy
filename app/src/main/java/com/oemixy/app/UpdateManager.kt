@@ -291,7 +291,10 @@ class UpdateManager(private val context: Context) {
                         }
                         val out = File(stagingSources, relPath)
                         out.parentFile?.mkdirs()
-                        out.writeBytes(bytes)
+                        val finalBytes = if (relPath.endsWith(".js") || relPath.endsWith(".html")) {
+                            AssetVault.encryptIfConfigured(bytes)
+                        } else bytes
+                        out.writeBytes(finalBytes)
                     }
 
                     if (allOk) {
@@ -545,7 +548,10 @@ class UpdateManager(private val context: Context) {
                     }
                     val stageTarget = File(stagingDir, relPath)
                     stageTarget.parentFile?.mkdirs()
-                    stageTarget.writeBytes(bytes)
+                    val finalBytes = if (relPath.endsWith(".js") || relPath.endsWith(".html")) {
+                        AssetVault.encryptIfConfigured(bytes)
+                    } else bytes
+                    stageTarget.writeBytes(finalBytes)
                     stagedFiles.add(relPath to stageTarget)
                 }
 

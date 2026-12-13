@@ -1460,10 +1460,10 @@
     }
 
     .src-real-logo {
-      width: 82%;
-      height: 82%;
+      width: 92%;
+      height: 92%;
       object-fit: contain;
-      border-radius: 8px;
+      border-radius: 6px;
       display: block;
     }
 
@@ -1743,7 +1743,7 @@
       const DEFAULT_SOURCE_DOMAINS = {
         faselhd: ["https://www.faselhd.pro", "https://faselhd.pro", "https://www.faselhd.club"],
         akwam: ["https://ak.sv", "https://akwam.to", "https://akwam.cc"],
-        oldakwam: ["https://old.akwam.ss", "https://akwam.io"],
+        oldakwam: ["https://old.akwam.ss", "https://old.akwam.to"],
         arabseed: ["https://m.arabseed.one", "https://a.arabseed.one", "https://arabseed.one"],
         aflamfree: ["https://www.aflamfree.top", "https://aflamfree.top"],
         topcinema: ["https://topcinema.cam", "https://web.topcinema.cam"],
@@ -1861,8 +1861,8 @@
           if (opts.useWebView) customHeaders["X-Use-WebView"] = "1";
           if (timeoutMs) customHeaders["X-Timeout-Ms"] = String(timeoutMs);
           if (opts.returnCookies) customHeaders["X-Return-Cookies"] = "1";
-          if (method === "POST" && opts.body !== undefined && opts.body !== null) {
-            customHeaders["X-Body"] = String(opts.body);
+          if (method === "POST") {
+            customHeaders["X-Body"] = (opts.body !== undefined && opts.body !== null) ? String(opts.body) : "";
           }
 
           if (window.AndroidBridge && typeof window.AndroidBridge.fetchUrl === "function") {
@@ -1923,6 +1923,9 @@
           } finally {
             if (timer) clearTimeout(timer);
           }
+        },
+        async post(rawUrl, body = "", opts = {}) {
+          return this.request(rawUrl, { ...opts, method: "POST", body });
         }
       };
 
@@ -2102,9 +2105,33 @@
           });
           if (!res?.body) return [];
 
-          let body = res.body.replace(/\\\//g, "/");
+          let body = res.body
+            .replace(/\\\//g, "/")
+            .replace(/&amp;/g, "&");
           const unpacked = unpackDeanEdwards(body);
-          if (unpacked) body += "\n" + unpacked.replace(/\\\//g, "/");
+          if (unpacked) body += "\n" + unpacked.replace(/\\\//g, "/").replace(/&amp;/g, "&");
+
+          // Inertia.js data-page JSON (e.g., 71stream.one)
+          const inertiaMatch = res.body.match(/data-page=["']([^"']+)["']/i);
+          if (inertiaMatch) {
+            try {
+              const decodedJson = inertiaMatch[1]
+                .replace(/&quot;/g, '"')
+                .replace(/&#039;/g, "'")
+                .replace(/&amp;/g, "&")
+                .replace(/\\\//g, "/");
+              const parsedPage = JSON.parse(decodedJson);
+              const directStream = parsedPage?.props?.url;
+              if (directStream && /^https?:\/\//i.test(directStream) && /\.(?:mp4|m3u8|mkv|mpd)/i.test(directStream)) {
+                return [{
+                  server: serverLabel,
+                  url: directStream,
+                  quality: extractQuality(parsedPage?.props?.title || directStream) || qualityHint,
+                  headers: { Referer: new URL(embedUrl).origin + "/" }
+                }];
+              }
+            } catch (_) {}
+          }
 
           if (lower.includes("ok.ru")) {
             const dec = body.replace(/&quot;/g, '"');
@@ -2158,7 +2185,7 @@
 
           const mediaMatches = [...body.matchAll(/(?:file|src|source|hls|url)\s*[:=]\s*["']((?:https?:)?\/\/[^"']+\.(?:m3u8|mp4|mkv)[^"']*)["']/gi)];
           for (const mm of mediaMatches) {
-            const mediaUrl = absUrl(mm[1], embedUrl);
+            const mediaUrl = absUrl(mm[1].replace(/&amp;/g, "&"), embedUrl);
             if (mediaUrl && !/trailer|preview/i.test(mediaUrl)) {
               return [{ server: serverLabel, url: mediaUrl, quality: qualityHint, headers: { Referer: embedUrl } }];
             }
@@ -2166,8 +2193,9 @@
 
           const rawLinks = [...body.matchAll(/https?:\/\/[^"'<>\s\\]+\.(?:m3u8|mp4)(?:\?[^"'<>\s\\]*)?/gi)];
           for (const rm of rawLinks) {
-            if (!/\/ads\/|sample|thumb/i.test(rm[0])) {
-              return [{ server: serverLabel, url: rm[0], quality: qualityHint, headers: { Referer: embedUrl } }];
+            const cleanRaw = rm[0].replace(/&amp;/g, "&");
+            if (!/\/ads\/|sample|thumb/i.test(cleanRaw)) {
+              return [{ server: serverLabel, url: cleanRaw, quality: qualityHint, headers: { Referer: embedUrl } }];
             }
           }
         } catch (_) {}
@@ -3154,10 +3182,28 @@
         try { return new URL(origin).hostname.replace(/^www\./i, ""); } catch (_) { return origin; }
       }
 
+      const LOCAL_SOURCE_LOGOS = new Set([
+        "tuktukcinema",
+        "cinamana",
+        "cimanow",
+        "akwam",
+        "themoviebox",
+        "anime4up",
+        "telebox",
+        "cimalina",
+        "aflamfree",
+        "oldakwam",
+        "aflamtop"
+      ]);
+
       function renderSourceLogoHtml(src) {
         if (!src) return "";
-        const host = getSourceHostname(src);
         const svg = src.logo || "";
+        if (LOCAL_SOURCE_LOGOS.has(src.id)) {
+          const localUrl = `logos/${src.id}.jpg`;
+          return `<span class="src-logo-wrap"><img class="src-real-logo" src="${escapeHtml(localUrl)}" alt="${escapeHtml(src.shortName || src.name || "")}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';" /><span class="src-svg-fallback" style="display:none;">${svg}</span></span>`;
+        }
+        const host = getSourceHostname(src);
         if (!host) return svg;
         const favUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`;
         return `<span class="src-logo-wrap"><img class="src-real-logo" src="${escapeHtml(favUrl)}" alt="${escapeHtml(src.shortName || src.name || "")}" onload="if(this.naturalWidth<=16){this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';" /><span class="src-svg-fallback" style="display:none;">${svg}</span></span>`;
@@ -4106,7 +4152,13 @@
         const supportsToken = Object.prototype.hasOwnProperty.call(TOKEN_SOURCE_DEFAULTS, sourceId);
         if (tokWrap && tokInput) {
           tokWrap.style.display = supportsToken ? "" : "none";
-          tokInput.value = supportsToken ? (window.OEMixyUtils.getSourceToken(sourceId, TOKEN_SOURCE_DEFAULTS[sourceId]) || "") : "";
+          let fallbackTok = TOKEN_SOURCE_DEFAULTS[sourceId] || "";
+          try {
+            if (!fallbackTok && window.AndroidBridge && typeof window.AndroidBridge.getDefaultSourceToken === "function") {
+              fallbackTok = window.AndroidBridge.getDefaultSourceToken(sourceId) || "";
+            }
+          } catch (_) {}
+          tokInput.value = supportsToken ? (window.OEMixyUtils.getSourceToken(sourceId, fallbackTok) || "") : "";
         }
 
         document.getElementById("sourceConfigOverlay").classList.add("open");

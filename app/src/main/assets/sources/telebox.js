@@ -24,7 +24,13 @@
 
   function getToken() {
     const custom = U()?.getSourceToken?.("telebox", "");
-    const raw = (custom || DEFAULT_TOKEN).trim();
+    let nativeTok = "";
+    try {
+      if (!custom && window.AndroidBridge && typeof window.AndroidBridge.getDefaultSourceToken === "function") {
+        nativeTok = window.AndroidBridge.getDefaultSourceToken("telebox") || "";
+      }
+    } catch (_) {}
+    const raw = String(custom || nativeTok || DEFAULT_TOKEN).trim();
     const encoded = raw.includes("%3D") ? raw : encodeURIComponent(raw);
     let decoded = raw;
     try { decoded = decodeURIComponent(raw); } catch (_) {}
