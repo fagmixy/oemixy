@@ -143,10 +143,21 @@ test('Release asset encryption, OE_KEY configuration, and R8/ProGuard keep rules
     gradle.includes('providers.environmentVariable("OE_KEY")') || gradle.includes('System.getenv("OE_KEY")')
   );
   assert.ok(gradle.includes('hasEncryptedIndexAsset'));
+  assert.ok(gradle.includes('"fagmixy/oemixy"'));
 
   const workflow = fs.readFileSync('.github/workflows/build-apk.yml', 'utf8');
-  assert.ok(workflow.includes('secrets.OE_KEY'));
-  assert.ok(workflow.includes('scripts/encrypt_release_assets.mjs'));
+  const activeWorkflowLines = workflow
+    .split('\n')
+    .filter((l) => !l.trim().startsWith('#'))
+    .join('\n');
+  assert.equal(activeWorkflowLines.includes('node scripts/encrypt_release_assets.mjs'), false);
+  assert.ok(activeWorkflowLines.includes('fagmixy/oemixy'));
+
+  const updateKt = fs.readFileSync('app/src/main/java/com/oemixy/app/UpdateManager.kt', 'utf8');
+  assert.ok(updateKt.includes('"fagmixy/oemixy"'));
+  assert.ok(updateKt.includes('https://raw.githubusercontent.com/$UPDATE_REPO/$UPDATE_BRANCH'));
+  assert.ok(updateKt.includes('https://api.github.com/repos/$UPDATE_REPO/releases/latest'));
+  assert.equal(updateKt.includes('AssetVault.encryptIfConfigured'), false);
 
   const mainKt = fs.readFileSync('app/src/main/java/com/oemixy/app/MainActivity.kt', 'utf8');
   assert.equal(mainKt.includes('private const val FEBBOX_UI_TOKEN'), false);

@@ -88,12 +88,26 @@ class UpdateManager(private val context: Context) {
         val clean = relPath.trim().removePrefix("/")
         if (clean.isBlank() || clean.contains("..")) return null
         val f = File(otaDir, clean)
-        return if (f.exists() && f.isFile && f.length() > 120L) f else null
+        if (!f.exists() || !f.isFile || f.length() <= 120L) return null
+        if ((clean.endsWith(".js") || clean.endsWith(".html")) && !AssetVault.hasKey()) {
+            val head = runCatching { f.inputStream().use { it.readNBytes(8) } }.getOrNull()
+            if (head != null && head.contentEquals("OEMXENC1".toByteArray(Charsets.US_ASCII))) {
+                return null
+            }
+        }
+        return f
     }
 
     fun hasLocalOta(): Boolean {
         val entry = File(otaDir, "index.html")
-        return entry.exists() && entry.length() > 500L
+        if (!entry.exists() || entry.length() <= 500L) return false
+        if (!AssetVault.hasKey()) {
+            val head = runCatching { entry.inputStream().use { it.readNBytes(8) } }.getOrNull()
+            if (head != null && head.contentEquals("OEMXENC1".toByteArray(Charsets.US_ASCII))) {
+                return false
+            }
+        }
+        return true
     }
 
     fun getInstalledVersion(): Int {
@@ -397,10 +411,11 @@ class UpdateManager(private val context: Context) {
                         }
                         val out = File(stagingSources, relPath)
                         out.parentFile?.mkdirs()
-                        val finalBytes = if (relPath.endsWith(".js") || relPath.endsWith(".html")) {
-                            AssetVault.encryptIfConfigured(bytes)
-                        } else bytes
-                        out.writeBytes(finalBytes)
+                        if (AssetVault.isEncryptedPayload(bytes) && AssetVault.decryptBytesStrict(bytes) == null) {
+                            allOk = false
+                            break
+                        }
+                        out.writeBytes(bytes)
                     }
 
                     if (allOk) {
@@ -661,10 +676,15 @@ class UpdateManager(private val context: Context) {
                     }
                     val stageTarget = File(stagingDir, relPath)
                     stageTarget.parentFile?.mkdirs()
-                    val finalBytes = if (relPath.endsWith(".js") || relPath.endsWith(".html")) {
-                        AssetVault.encryptIfConfigured(bytes)
-                    } else bytes
-                    stageTarget.writeBytes(finalBytes)
+                    if (AssetVault.isEncryptedPayload(bytes) && AssetVault.decryptBytesStrict(bytes) == null) {
+                        stagingDir.deleteRecursively()
+                        return@withContext UpdateResult(
+                            updated = false,
+                            version = currentVersion,
+                            message = localizedCheckFailed(lang)
+                        )
+                    }
+                    stageTarget.writeBytes(bytes)
                     stagedFiles.add(relPath to stageTarget)
                 }
 
