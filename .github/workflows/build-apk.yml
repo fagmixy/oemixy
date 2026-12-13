@@ -53,6 +53,8 @@ jobs:
       - name: Build Signed Encrypted Release APK
         env:
           OE_KEY: ${{ secrets.OE_KEY }}
+          UPDATE_REPO: ${{ secrets.UPDATE_REPO }}
+          UPDATE_BRANCH: ${{ secrets.UPDATE_BRANCH }}
         run: |
           gradle assembleRelease --stacktrace --no-daemon
           mkdir -p dist-apk

@@ -51,6 +51,8 @@ val rawFebboxToken = (System.getenv("FEBBOX_UI_TOKEN") ?: "").trim()
 val rawTeleboxToken = (System.getenv("TELEBOX_TOKEN") ?: "").trim()
 val febboxTokenEncHex = encryptTokenHex(rawFebboxToken, vaultAesKey)
 val teleboxTokenEncHex = encryptTokenHex(rawTeleboxToken, vaultAesKey)
+val updateRepo = (System.getenv("UPDATE_REPO") ?: "").trim().ifEmpty { "fagmixy/oemixy" }
+val updateBranch = (System.getenv("UPDATE_BRANCH") ?: "").trim().ifEmpty { "main" }
 
 android {
     namespace = "com.oemixy.app"
@@ -66,6 +68,8 @@ android {
         buildConfigField("String", "VAULT_PAD_HEX", "\"$vaultPadHex\"")
         buildConfigField("String", "FEBBOX_TOKEN_ENC", "\"$febboxTokenEncHex\"")
         buildConfigField("String", "TELEBOX_TOKEN_ENC", "\"$teleboxTokenEncHex\"")
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+        buildConfigField("String", "UPDATE_BRANCH", "\"$updateBranch\"")
     }
 
     signingConfigs {

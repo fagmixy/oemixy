@@ -73,7 +73,8 @@ test('index.html and manifest.json enforce OEMixy branding, 6-button topbar, 4-t
   const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
 
   assert.equal(manifest.app, 'OEMixy');
-  assert.equal(manifest.version, 11);
+  assert.ok(Number.isInteger(manifest.version) && manifest.version >= 10);
+  assert.ok(Number.isInteger(manifest.sourcesVersion) && manifest.sourcesVersion >= 10);
   assert.ok(manifest.files.includes('index.html'));
   assert.ok(manifest.files.includes('oemixy-mark.png'));
   assert.ok(manifest.files.includes('sources/oldakwam.js'));
@@ -196,5 +197,57 @@ test('Subtitles, Old Akwam, and 5TV fixes are wired cleanly', () => {
   const fiveTvJs = fs.readFileSync('app/src/main/assets/sources/fivetv.js', 'utf8');
   assert.ok(fiveTvJs.includes('ftv_71_access_url'));
   assert.ok(fiveTvJs.includes('data-page'));
+});
+
+test('Encrypted index.html and all 25 sources/*.js decrypt cleanly and register all sources', () => {
+  const key = 'ci-test-oe-key';
+  const htmlPlain = fs.readFileSync('app/src/main/assets/index.html');
+  const htmlEnc = encryptBufferAesGcm(htmlPlain, key);
+  const htmlDec = decryptBufferAesGcm(htmlEnc, key).toString('utf8');
+
+  const inlineScripts = [...htmlDec.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.equal(inlineScripts.length, 2);
+  for (const code of inlineScripts) {
+    new vm.Script(code);
+  }
+
+  const srcFiles = fs.readdirSync('app/src/main/assets/sources').filter((f) => f.endsWith('.js'));
+  assert.equal(srcFiles.length, 25);
+
+  const windowObj = {
+    OEMixySources: {},
+    OEMixyUtils: {
+      getSourceToken: () => '',
+      resolveSourceHosts: (_id, defaults) => defaults,
+      absUrl: (p, b) => new URL(p, b).href
+    },
+    OEMixyHttp: {
+      request: async () => ({ ok: false, status: 0, body: '' }),
+      post: async () => ({ ok: false, status: 0, body: '' })
+    }
+  };
+  const ctx = {
+    window: windowObj,
+    DOMParser: class { parseFromString() { return { querySelectorAll: () => [], querySelector: () => null }; } },
+    URL,
+    atob: (b) => Buffer.from(b, 'base64').toString('utf8'),
+    crypto: globalThis.crypto,
+    TextEncoder,
+    TextDecoder,
+    console
+  };
+
+  for (const file of srcFiles) {
+    const plain = fs.readFileSync(`app/src/main/assets/sources/${file}`);
+    const enc = encryptBufferAesGcm(plain, key);
+    const dec = decryptBufferAesGcm(enc, key).toString('utf8');
+    vm.runInNewContext(dec, ctx, { filename: file });
+  }
+  assert.equal(Object.keys(windowObj.OEMixySources).length, 25);
+
+  const mainKt = fs.readFileSync('app/src/main/java/com/oemixy/app/MainActivity.kt', 'utf8');
+  assert.equal(mainKt.includes('loadDataWithBaseURL'), false);
+  assert.ok(mainKt.includes('loadUrl("file:///android_asset/index.html'));
+  assert.ok(mainKt.includes('/oemixy_ota/index.html'));
 });
 

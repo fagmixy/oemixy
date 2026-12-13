@@ -224,33 +224,71 @@ class MainActivity : AppCompatActivity() {
                     request: WebResourceRequest?
                 ): WebResourceResponse? {
                     val reqUrl = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
+                    val noStoreHeaders = mapOf(
+                        "Access-Control-Allow-Origin" to "*",
+                        "Cache-Control" to "no-store, no-cache, must-revalidate"
+                    )
                     if (reqUrl.contains("/sources/") && reqUrl.contains(".js")) {
-                        val relPart = reqUrl.substringAfter("/sources/").substringBefore("?")
-                        val cleanRel = "sources/${relPart.trimStart('/')}"
-                        val overrideFile = updateManager.getOverriddenAssetFile(cleanRel)
-                        val stream = runCatching {
-                            if (overrideFile != null) {
-                                AssetVault.openDecryptedStream(overrideFile.readBytes())
-                            } else {
-                                AssetVault.openAssetDecryptedStream(assets, cleanRel)
+                        val relPart = reqUrl
+                            .substringAfter("/sources/")
+                            .substringBefore("?")
+                            .substringBefore("#")
+                            .trimStart('/')
+                        if (relPart.isNotEmpty() && !relPart.contains("..")) {
+                            val cleanRel = "sources/$relPart"
+                            val overrideFile = updateManager.getOverriddenAssetFile(cleanRel)
+                            val stream = runCatching {
+                                if (overrideFile != null) {
+                                    AssetVault.openDecryptedStream(overrideFile.readBytes())
+                                } else {
+                                    AssetVault.openAssetDecryptedStream(assets, cleanRel)
+                                }
+                            }.getOrNull()
+                            if (stream != null) {
+                                return WebResourceResponse(
+                                    "application/javascript",
+                                    "UTF-8",
+                                    200,
+                                    "OK",
+                                    noStoreHeaders,
+                                    stream
+                                )
                             }
-                        }.getOrNull()
-                        if (stream != null) {
-                            return WebResourceResponse(
-                                "application/javascript",
-                                "UTF-8",
-                                stream
-                            )
                         }
                     }
                     if (reqUrl.startsWith("file:///android_asset/index.html")) {
                         val stream = AssetVault.openAssetDecryptedStream(assets, "index.html")
                         if (stream != null) {
-                            return WebResourceResponse("text/html", "UTF-8", stream)
+                            return WebResourceResponse(
+                                "text/html",
+                                "UTF-8",
+                                200,
+                                "OK",
+                                noStoreHeaders,
+                                stream
+                            )
+                        }
+                    }
+                    if (reqUrl.contains("/oemixy_ota/index.html")) {
+                        val localHtml = updateManager.getLocalEntryFile()
+                        if (localHtml.exists()) {
+                            val stream = runCatching {
+                                AssetVault.openDecryptedStream(localHtml.readBytes())
+                            }.getOrNull()
+                            if (stream != null) {
+                                return WebResourceResponse(
+                                    "text/html",
+                                    "UTF-8",
+                                    200,
+                                    "OK",
+                                    noStoreHeaders,
+                                    stream
+                                )
+                            }
                         }
                     }
                     if (reqUrl.contains("/fonts/") && reqUrl.contains(".ttf")) {
-                        val fontName = reqUrl.substringAfter("/fonts/").substringBefore("?").lowercase()
+                        val fontName = reqUrl.substringAfter("/fonts/").substringBefore("?").substringBefore("#").lowercase()
                         val fontRes = when (fontName) {
                             "cairo.ttf" -> R.font.cairo
                             "tajawal.ttf" -> R.font.tajawal
@@ -276,18 +314,26 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (reqUrl.contains("oemixy-mark.png")) {
                         val overrideMark = updateManager.getOverriddenAssetFile("oemixy-mark.png")
-                        if (overrideMark == null) {
-                            return runCatching {
-                                WebResourceResponse(
-                                    "image/png",
-                                    null,
-                                    assets.open("oemixy-mark.png")
-                                )
-                            }.getOrNull() ?: super.shouldInterceptRequest(view, request)
+                        val markStream = runCatching {
+                            overrideMark?.inputStream() ?: assets.open("oemixy-mark.png")
+                        }.getOrNull()
+                        if (markStream != null) {
+                            return WebResourceResponse(
+                                "image/png",
+                                null,
+                                200,
+                                "OK",
+                                mapOf("Access-Control-Allow-Origin" to "*"),
+                                markStream
+                            )
                         }
                     }
                     if (reqUrl.contains("/logos/")) {
-                        val logoFile = reqUrl.substringAfter("/logos/").substringBefore("?").trimStart('/')
+                        val logoFile = reqUrl
+                            .substringAfter("/logos/")
+                            .substringBefore("?")
+                            .substringBefore("#")
+                            .trimStart('/')
                         if (logoFile.isNotEmpty() && !logoFile.contains("..")) {
                             val lower = logoFile.lowercase()
                             val mime = when {
@@ -301,7 +347,14 @@ class MainActivity : AppCompatActivity() {
                                 overrideLogo?.inputStream() ?: assets.open("logos/$logoFile")
                             }.getOrNull()
                             if (stream != null) {
-                                return WebResourceResponse(mime, null, stream)
+                                return WebResourceResponse(
+                                    mime,
+                                    null,
+                                    200,
+                                    "OK",
+                                    mapOf("Access-Control-Allow-Origin" to "*"),
+                                    stream
+                                )
                             }
                         }
                     }
@@ -557,32 +610,14 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "?v=${updateManager.getEffectiveVersion()}"
             }
-            val html = runCatching { AssetVault.decryptText(localHtml.readBytes()) }.getOrNull()
-            if (!html.isNullOrBlank()) {
-                val baseDir = localHtml.parentFile?.absolutePath ?: ""
-                webView.loadDataWithBaseURL(
-                    "file://$baseDir/",
-                    html,
-                    "text/html",
-                    "UTF-8",
-                    "file://${localHtml.absolutePath}$suffix"
-                )
-            } else {
-                webView.loadUrl("file://${localHtml.absolutePath}$suffix")
-            }
+            webView.loadUrl("file://${localHtml.absolutePath}$suffix")
         } else {
-            val html = AssetVault.readAssetDecryptedText(assets, "index.html")
-            if (!html.isNullOrBlank()) {
-                webView.loadDataWithBaseURL(
-                    "file:///android_asset/",
-                    html,
-                    "text/html",
-                    "UTF-8",
-                    "file:///android_asset/index.html"
-                )
+            val suffix = if (cacheBustVersion != null) {
+                "?v=$cacheBustVersion&t=${System.currentTimeMillis()}"
             } else {
-                webView.loadUrl("file:///android_asset/index.html")
+                ""
             }
+            webView.loadUrl("file:///android_asset/index.html$suffix")
         }
     }
 

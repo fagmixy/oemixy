@@ -1,5 +1,6 @@
 package com.oemixy.app
 
+import android.annotation.SuppressLint
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,18 +10,48 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 class UpdateManager(private val context: Context) {
 
     companion object {
-        private const val BASE_RAW_URL =
-            "https://raw.githubusercontent.com/fagmixy/oemixy/main"
-        private const val MANIFEST_URL = "$BASE_RAW_URL/manifest.json"
-        private const val GITHUB_LATEST_RELEASE_API =
-            "https://api.github.com/repos/fagmixy/oemixy/releases/latest"
+        private val UPDATE_REPO: String =
+            BuildConfig.UPDATE_REPO.trim().ifBlank { "fagmixy/oemixy" }
+        private val UPDATE_BRANCH: String =
+            BuildConfig.UPDATE_BRANCH.trim().ifBlank { "main" }
+
+        private val BASE_RAW_URL =
+            "https://raw.githubusercontent.com/$UPDATE_REPO/$UPDATE_BRANCH"
+        private val MANIFEST_URL = "$BASE_RAW_URL/manifest.json"
+        private val GITHUB_LATEST_RELEASE_API =
+            "https://api.github.com/repos/$UPDATE_REPO/releases/latest"
+        private val GITHUB_RELEASES_LIST_API =
+            "https://api.github.com/repos/$UPDATE_REPO/releases?per_page=5"
+        private val GITHUB_WEB_LATEST_RELEASE =
+            "https://github.com/$UPDATE_REPO/releases/latest"
+
         private const val PREFS_NAME = "oemixy_ota_prefs"
         private const val KEY_VERSION = "installed_version"
         private const val KEY_SOURCES_VERSION = "installed_sources_version"
+    }
+
+    private val trustAllSslFactory by lazy {
+        val trustAll = arrayOf<TrustManager>(
+            @SuppressLint("CustomX509TrustManager")
+            object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+        )
+        SSLContext.getInstance("TLS").apply {
+            init(null, trustAll, SecureRandom())
+        }.socketFactory
     }
 
     val otaDir: File
@@ -124,6 +155,12 @@ class UpdateManager(private val context: Context) {
         val message: String
     )
 
+    private data class HttpResponseBytes(
+        val statusCode: Int,
+        val finalUrl: String,
+        val bytes: ByteArray?
+    )
+
     private fun localizedUpToDate(lang: String): String {
         return when (lang) {
             "fr" -> "Vous avez la dernière mise à jour"
@@ -140,7 +177,14 @@ class UpdateManager(private val context: Context) {
         }
     }
 
-    private fun localizedCheckFailed(lang: String): String {
+    private fun localizedCheckFailed(lang: String, httpStatus: Int = 0): String {
+        if (httpStatus == 404 || httpStatus == 401 || httpStatus == 403) {
+            return when (lang) {
+                "fr" -> "Dépôt GitHub introuvable ou privé ($UPDATE_REPO • HTTP $httpStatus)"
+                "en" -> "Update repository unreachable or private ($UPDATE_REPO • HTTP $httpStatus)"
+                else -> "مستودع التحديثات غير متاح أو خاص ($UPDATE_REPO • HTTP $httpStatus)"
+            }
+        }
         return when (lang) {
             "fr" -> "Impossible de vérifier les mises à jour. Vérifiez votre connexion."
             "en" -> "Unable to check for updates. Check your internet connection."
@@ -167,59 +211,119 @@ class UpdateManager(private val context: Context) {
         return verMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
     }
 
-    private fun fetchLatestGitHubApkRelease(manifestJson: JSONObject?): ApkReleaseInfo? {
+    private fun parseReleaseJsonObject(json: JSONObject): ApkReleaseInfo? {
+        if (json.optBoolean("draft", false)) return null
+        val tagName = json.optString("tag_name", "")
+        val relName = json.optString("name", "")
+        val assets = json.optJSONArray("assets") ?: JSONArray()
+
+        var apkAssetUrl = ""
+        var apkAssetName = ""
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name", "")
+            val dl = asset.optString("browser_download_url", "")
+            if (name.endsWith(".apk", ignoreCase = true) && dl.startsWith("http")) {
+                apkAssetUrl = dl
+                apkAssetName = name
+                break
+            }
+        }
+        if (apkAssetUrl.isBlank()) return null
+
+        val parsedCode = maxOf(
+            parseApkCodeFromText(tagName),
+            parseApkCodeFromText(relName),
+            parseApkCodeFromText(apkAssetName)
+        )
+        if (parsedCode <= 0) return null
+
+        return ApkReleaseInfo(
+            versionCode = parsedCode,
+            versionLabel = relName.ifBlank { tagName.ifBlank { "v$parsedCode" } },
+            apkUrl = apkAssetUrl
+        )
+    }
+
+    private fun fetchLatestGitHubApkRelease(manifestJson: JSONObject?): Pair<ApkReleaseInfo?, Int> {
         // 1. Optional direct override inside manifest.json
         if (manifestJson != null) {
             val mApkVer = manifestJson.optInt("apkVersion", 0)
             val mApkUrl = manifestJson.optString("apkUrl", "").trim()
             if (mApkVer > BuildConfig.VERSION_CODE && mApkUrl.startsWith("http")) {
-                return ApkReleaseInfo(mApkVer, "v$mApkVer", mApkUrl)
+                return ApkReleaseInfo(mApkVer, "v$mApkVer", mApkUrl) to 200
             }
         }
 
-        // 2. Query GitHub Releases latest API for fagmixy/oemixy
-        return runCatching {
-            val bytes = downloadBytes(
-                "$GITHUB_LATEST_RELEASE_API?t=${System.currentTimeMillis()}",
-                extraHeaders = mapOf("Accept" to "application/vnd.github+json")
-            ) ?: return@runCatching null
+        // 2. Query GitHub Releases latest API
+        val latestRes = fetchHttpResponse(
+            "$GITHUB_LATEST_RELEASE_API?t=${System.currentTimeMillis()}",
+            extraHeaders = mapOf("Accept" to "application/vnd.github+json")
+        )
+        var lastStatus = latestRes.statusCode
+        if (latestRes.bytes != null) {
+            val parsed = runCatching {
+                parseReleaseJsonObject(JSONObject(latestRes.bytes.toString(Charsets.UTF_8)))
+            }.getOrNull()
+            if (parsed != null) return parsed to 200
+        }
 
-            val json = JSONObject(bytes.toString(Charsets.UTF_8))
-            val tagName = json.optString("tag_name", "")
-            val relName = json.optString("name", "")
-            val assets = json.optJSONArray("assets") ?: JSONArray()
+        // 3. Fallback to releases list API (handles prereleases or tagged releases without /latest)
+        val listRes = fetchHttpResponse(
+            "$GITHUB_RELEASES_LIST_API&t=${System.currentTimeMillis()}",
+            extraHeaders = mapOf("Accept" to "application/vnd.github+json")
+        )
+        if (listRes.statusCode > 0) lastStatus = listRes.statusCode
+        if (listRes.bytes != null) {
+            val arr = runCatching { JSONArray(listRes.bytes.toString(Charsets.UTF_8)) }.getOrNull()
+            if (arr != null) {
+                var best: ApkReleaseInfo? = null
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val info = parseReleaseJsonObject(item) ?: continue
+                    if (best == null || info.versionCode > best.versionCode) {
+                        best = info
+                    }
+                }
+                if (best != null) return best to 200
+            }
+        }
 
-            var apkAssetUrl = ""
-            var apkAssetName = ""
-            for (i in 0 until assets.length()) {
-                val asset = assets.optJSONObject(i) ?: continue
-                val name = asset.optString("name", "")
-                val dl = asset.optString("browser_download_url", "")
-                if (name.endsWith(".apk", ignoreCase = true) && dl.startsWith("http")) {
-                    apkAssetUrl = dl
-                    apkAssetName = name
-                    break
+        // 4. Fallback to GitHub Web Releases redirect + expanded_assets (avoids 60/hr API rate limits)
+        val webRes = fetchHttpResponse(
+            GITHUB_WEB_LATEST_RELEASE,
+            extraHeaders = mapOf("Accept" to "text/html,application/xhtml+xml")
+        )
+        if (webRes.statusCode > 0) lastStatus = webRes.statusCode
+        val finalWebUrl = webRes.finalUrl
+        if (finalWebUrl.contains("/releases/tag/")) {
+            val tag = finalWebUrl.substringAfter("/releases/tag/").substringBefore("?").substringBefore("#").trim('/')
+            if (tag.isNotBlank()) {
+                val expandedUrl = "https://github.com/$UPDATE_REPO/releases/expanded_assets/$tag"
+                val expandedRes = fetchHttpResponse(expandedUrl, extraHeaders = mapOf("Accept" to "text/html"))
+                val html = expandedRes.bytes?.toString(Charsets.UTF_8).orEmpty()
+                val apkHrefMatch = Regex("""href=["']([^"']*releases/download/[^"']*\.apk)["']""", RegexOption.IGNORE_CASE)
+                    .find(html)
+                if (apkHrefMatch != null) {
+                    val rawHref = apkHrefMatch.groupValues[1]
+                    val fullApkUrl = if (rawHref.startsWith("http")) rawHref else "https://github.com$rawHref"
+                    val apkName = fullApkUrl.substringAfterLast('/')
+                    val parsedCode = maxOf(
+                        parseApkCodeFromText(tag),
+                        parseApkCodeFromText(apkName)
+                    )
+                    if (parsedCode > 0) {
+                        return ApkReleaseInfo(parsedCode, tag, fullApkUrl) to 200
+                    }
                 }
             }
-            if (apkAssetUrl.isBlank()) return@runCatching null
+        }
 
-            val parsedCode = maxOf(
-                parseApkCodeFromText(tagName),
-                parseApkCodeFromText(relName),
-                parseApkCodeFromText(apkAssetName)
-            )
-            if (parsedCode <= 0) return@runCatching null
-
-            ApkReleaseInfo(
-                versionCode = parsedCode,
-                versionLabel = relName.ifBlank { tagName.ifBlank { "v$parsedCode" } },
-                apkUrl = apkAssetUrl
-            )
-        }.getOrNull()
+        return null to lastStatus
     }
 
     /**
-     * Automatic startup check against fagmixy/oemixy:
+     * Automatic startup check against UPDATE_REPO:
      * 1. Checks GitHub Releases (and manifest.json) for a newer APK versionCode > BuildConfig.VERSION_CODE.
      * 2. Checks manifest.json for silent sources updates or web OTA updates.
      */
@@ -228,10 +332,12 @@ class UpdateManager(private val context: Context) {
         val currentSrcVer = getEffectiveSourcesVersion()
         try {
             val bust = System.currentTimeMillis()
-            val raw = downloadBytes("$MANIFEST_URL?t=$bust")
-            val manifestJson = raw?.let { runCatching { JSONObject(it.toString(Charsets.UTF_8)) }.getOrNull() }
+            val manifestRes = fetchHttpResponse("$MANIFEST_URL?t=$bust")
+            val manifestJson = manifestRes.bytes?.let {
+                runCatching { JSONObject(it.toString(Charsets.UTF_8)) }.getOrNull()
+            }
 
-            val apkRelease = fetchLatestGitHubApkRelease(manifestJson)
+            val (apkRelease, _) = fetchLatestGitHubApkRelease(manifestJson)
             if (apkRelease != null && apkRelease.versionCode > BuildConfig.VERSION_CODE) {
                 return@withContext UpdateCheckInfo(
                     appUpdateAvailable = true,
@@ -347,17 +453,19 @@ class UpdateManager(private val context: Context) {
     }
 
     /**
-     * Checks GitHub fagmixy/oemixy Releases (for APK updates) and manifest.json (for OTA web/sources updates).
+     * Checks GitHub Releases (for APK updates) and manifest.json (for OTA web/sources updates).
      */
     suspend fun checkForManualUpdate(lang: String = "ar"): ManualCheckResult = withContext(Dispatchers.IO) {
         val currentVersion = getEffectiveVersion()
         val currentSrcVersion = getEffectiveSourcesVersion()
         try {
             val bust = System.currentTimeMillis()
-            val manifestBytes = downloadBytes("$MANIFEST_URL?t=$bust")
-            val manifestJson = manifestBytes?.let { runCatching { JSONObject(it.toString(Charsets.UTF_8)) }.getOrNull() }
+            val manifestRes = fetchHttpResponse("$MANIFEST_URL?t=$bust")
+            val manifestJson = manifestRes.bytes?.let {
+                runCatching { JSONObject(it.toString(Charsets.UTF_8)) }.getOrNull()
+            }
 
-            val apkRelease = fetchLatestGitHubApkRelease(manifestJson)
+            val (apkRelease, relStatus) = fetchLatestGitHubApkRelease(manifestJson)
             if (apkRelease != null && apkRelease.versionCode > BuildConfig.VERSION_CODE) {
                 return@withContext ManualCheckResult(
                     reachable = true,
@@ -371,6 +479,7 @@ class UpdateManager(private val context: Context) {
             }
 
             if (manifestJson == null && apkRelease == null) {
+                val errStatus = if (manifestRes.statusCode > 0) manifestRes.statusCode else relStatus
                 return@withContext ManualCheckResult(
                     reachable = false,
                     updateAvailable = false,
@@ -378,7 +487,7 @@ class UpdateManager(private val context: Context) {
                     apkUrl = "",
                     remoteVersion = currentVersion,
                     currentVersion = currentVersion,
-                    message = localizedCheckFailed(lang)
+                    message = localizedCheckFailed(lang, errStatus)
                 )
             }
 
@@ -436,6 +545,9 @@ class UpdateManager(private val context: Context) {
         for (redirect in 0 until 6) {
             val url = URL(currentUrl)
             val conn = (url.openConnection() as HttpURLConnection).apply {
+                if (this is HttpsURLConnection) {
+                    sslSocketFactory = trustAllSslFactory
+                }
                 requestMethod = "GET"
                 instanceFollowRedirects = true
                 connectTimeout = 15000
@@ -500,11 +612,12 @@ class UpdateManager(private val context: Context) {
             val stagingDir = File(context.filesDir, "oemixy_ota_staging")
             try {
                 val bust = System.currentTimeMillis()
-                val manifestBytes = downloadBytes("$MANIFEST_URL?t=$bust")
+                val manifestRes = fetchHttpResponse("$MANIFEST_URL?t=$bust")
+                val manifestBytes = manifestRes.bytes
                     ?: return@withContext UpdateResult(
                         updated = false,
                         version = currentVersion,
-                        message = localizedCheckFailed(lang)
+                        message = localizedCheckFailed(lang, manifestRes.statusCode)
                     )
 
                 val manifestJson = JSONObject(manifestBytes.toString(Charsets.UTF_8))
@@ -591,11 +704,19 @@ class UpdateManager(private val context: Context) {
     private fun downloadBytes(
         urlStr: String,
         extraHeaders: Map<String, String> = emptyMap()
-    ): ByteArray? {
+    ): ByteArray? = fetchHttpResponse(urlStr, extraHeaders).bytes
+
+    private fun fetchHttpResponse(
+        urlStr: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): HttpResponseBytes {
         var currentUrl = urlStr
-        for (redirect in 0 until 4) {
+        for (redirect in 0 until 5) {
             val url = URL(currentUrl)
             val conn = (url.openConnection() as HttpURLConnection).apply {
+                if (this is HttpsURLConnection) {
+                    sslSocketFactory = trustAllSslFactory
+                }
                 requestMethod = "GET"
                 instanceFollowRedirects = true
                 connectTimeout = 10000
@@ -613,20 +734,24 @@ class UpdateManager(private val context: Context) {
             }
             try {
                 val code = conn.responseCode
+                val finalUrl = conn.url?.toString() ?: currentUrl
                 if (code in 301..308 && code != 304) {
-                    val loc = conn.getHeaderField("Location") ?: return null
+                    val loc = conn.getHeaderField("Location") ?: return HttpResponseBytes(code, finalUrl, null)
                     currentUrl = URL(url, loc).toString()
                     continue
                 }
                 return if (code == HttpURLConnection.HTTP_OK) {
-                    conn.inputStream.use { it.readBytes() }
+                    val data = conn.inputStream.use { it.readBytes() }
+                    HttpResponseBytes(code, finalUrl, data)
                 } else {
-                    null
+                    HttpResponseBytes(code, finalUrl, null)
                 }
+            } catch (_: Exception) {
+                return HttpResponseBytes(0, currentUrl, null)
             } finally {
                 conn.disconnect()
             }
         }
-        return null
+        return HttpResponseBytes(0, currentUrl, null)
     }
 }

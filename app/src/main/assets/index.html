@@ -2806,6 +2806,14 @@
         }
       };
 
+      function safeGetStorage(key, fallback) {
+        try {
+          return localStorage.getItem(key) || fallback;
+        } catch (_) {
+          return fallback;
+        }
+      }
+
       const state = {
         screen: "sources", // "sources" | "favorites" | "sections" | "items" | "episodes" | "servers"
         focusZone: "list", // "list" | "top"
@@ -2822,12 +2830,12 @@
         index: 0,
         indexHistory: {},
         loading: false,
-        theme: localStorage.getItem(THEME_STORAGE_KEY) || "dark",
-        layout: localStorage.getItem(LAYOUT_STORAGE_KEY) || "vertical",
-        lang: localStorage.getItem(LANG_STORAGE_KEY) || "ar",
-        uiQuality: localStorage.getItem(UI_QUALITY_STORAGE_KEY) || "auto",
-        uiFontScale: localStorage.getItem(FONT_SCALE_STORAGE_KEY) || "md",
-        playerMode: localStorage.getItem(PLAYER_MODE_STORAGE_KEY) || "internal",
+        theme: safeGetStorage(THEME_STORAGE_KEY, "dark"),
+        layout: safeGetStorage(LAYOUT_STORAGE_KEY, "vertical"),
+        lang: safeGetStorage(LANG_STORAGE_KEY, "ar"),
+        uiQuality: safeGetStorage(UI_QUALITY_STORAGE_KEY, "auto"),
+        uiFontScale: safeGetStorage(FONT_SCALE_STORAGE_KEY, "md"),
+        playerMode: safeGetStorage(PLAYER_MODE_STORAGE_KEY, "internal"),
         subStyle: loadJsonPref(SUB_STYLE_STORAGE_KEY, DEFAULT_SUB_STYLE),
         subCreds: loadJsonPref(SUB_CREDS_STORAGE_KEY, DEFAULT_SUB_CREDS),
         settingsTab: "appearance", // "appearance" | "player" | "subtitles" | "language"
