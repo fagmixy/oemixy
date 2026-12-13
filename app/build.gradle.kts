@@ -9,8 +9,8 @@ plugins {
     id("com.android.application")
 }
 
-val appVersionCode = 10
-val appVersionName = "10.0"
+val appVersionCode = 11
+val appVersionName = "11.0"
 
 fun toHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
