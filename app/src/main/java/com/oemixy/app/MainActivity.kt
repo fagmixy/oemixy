@@ -238,11 +238,11 @@ class MainActivity : AppCompatActivity() {
                             val cleanRel = "sources/$relPart"
                             val overrideFile = updateManager.getOverriddenAssetFile(cleanRel)
                             val stream = runCatching {
-                                if (overrideFile != null) {
-                                    AssetVault.openDecryptedStream(overrideFile.readBytes())
+                                (if (overrideFile != null) {
+                                    AssetVault.openDecryptedStreamStrict(overrideFile.readBytes())
                                 } else {
-                                    AssetVault.openAssetDecryptedStream(assets, cleanRel)
-                                }
+                                    null
+                                }) ?: AssetVault.openAssetDecryptedStreamStrict(assets, cleanRel)
                             }.getOrNull()
                             if (stream != null) {
                                 return WebResourceResponse(
@@ -257,7 +257,23 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     if (reqUrl.startsWith("file:///android_asset/index.html")) {
-                        val stream = AssetVault.openAssetDecryptedStream(assets, "index.html")
+                        val stream = AssetVault.openAssetDecryptedStreamStrict(assets, "index.html")
+                            ?: """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>body{background:#020306;color:#f5b942;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px}</style></head><body><div><h2>تعذر فك تشفير واجهة OEMixy</h2><p style="color:#cbd5e1">تأكد من تطابق مفتاح التشفير OE_KEY أثناء بناء النسخة</p></div></body></html>"""
+                                .byteInputStream(Charsets.UTF_8)
+                        return WebResourceResponse(
+                            "text/html",
+                            "UTF-8",
+                            200,
+                            "OK",
+                            noStoreHeaders,
+                            stream
+                        )
+                    }
+                    if (reqUrl.contains("/oemixy_ota/index.html")) {
+                        val localHtml = updateManager.getLocalEntryFile()
+                        val stream = (if (localHtml.exists()) {
+                            runCatching { AssetVault.openDecryptedStreamStrict(localHtml.readBytes()) }.getOrNull()
+                        } else null) ?: AssetVault.openAssetDecryptedStreamStrict(assets, "index.html")
                         if (stream != null) {
                             return WebResourceResponse(
                                 "text/html",
@@ -267,24 +283,6 @@ class MainActivity : AppCompatActivity() {
                                 noStoreHeaders,
                                 stream
                             )
-                        }
-                    }
-                    if (reqUrl.contains("/oemixy_ota/index.html")) {
-                        val localHtml = updateManager.getLocalEntryFile()
-                        if (localHtml.exists()) {
-                            val stream = runCatching {
-                                AssetVault.openDecryptedStream(localHtml.readBytes())
-                            }.getOrNull()
-                            if (stream != null) {
-                                return WebResourceResponse(
-                                    "text/html",
-                                    "UTF-8",
-                                    200,
-                                    "OK",
-                                    noStoreHeaders,
-                                    stream
-                                )
-                            }
                         }
                     }
                     if (reqUrl.contains("/fonts/") && reqUrl.contains(".ttf")) {

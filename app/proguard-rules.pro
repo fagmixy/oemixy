@@ -16,6 +16,8 @@
 -keep public class com.oemixy.app.MainActivity
 -keep public class com.oemixy.app.PlayerActivity
 -keep public class com.oemixy.app.CustomSubtitleOverlayView
+-keep class com.oemixy.app.AssetVault { *; }
+-keep class com.oemixy.app.BuildConfig { *; }
 
 # Obfuscate source file names in stack traces
 -renamesourcefileattribute SourceFile

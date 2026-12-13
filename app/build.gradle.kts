@@ -29,7 +29,21 @@ fun encryptTokenHex(plainText: String, aesKey: ByteArray): String {
     return toHex(out)
 }
 
-val rawOeKey = (System.getenv("OE_KEY") ?: "").trim()
+val rawOeKey = providers.environmentVariable("OE_KEY").orElse("").get().trim()
+val indexAssetFile = file("src/main/assets/index.html")
+val hasEncryptedIndexAsset = indexAssetFile.exists() && runCatching {
+    indexAssetFile.inputStream().use { ins ->
+        val header = ByteArray(8)
+        ins.read(header) == 8 && String(header, Charsets.US_ASCII) == "OEMXENC1"
+    }
+}.getOrDefault(false)
+val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
+}
+if (hasEncryptedIndexAsset && isReleaseBuildRequested && rawOeKey.isEmpty()) {
+    throw GradleException("Encrypted assets (OEMXENC1) detected in app/src/main/assets/, but OE_KEY environment variable is empty.")
+}
+
 val vaultAesKey: ByteArray = if (rawOeKey.isNotEmpty()) {
     MessageDigest.getInstance("SHA-256").digest(rawOeKey.toByteArray(Charsets.UTF_8))
 } else {
@@ -47,12 +61,12 @@ val vaultMaskedHex = if (vaultAesKey.size == 32) {
 }
 val vaultPadHex = if (vaultPadBytes.size == 32) toHex(vaultPadBytes) else ""
 
-val rawFebboxToken = (System.getenv("FEBBOX_UI_TOKEN") ?: "").trim()
-val rawTeleboxToken = (System.getenv("TELEBOX_TOKEN") ?: "").trim()
+val rawFebboxToken = providers.environmentVariable("FEBBOX_UI_TOKEN").orElse("").get().trim()
+val rawTeleboxToken = providers.environmentVariable("TELEBOX_TOKEN").orElse("").get().trim()
 val febboxTokenEncHex = encryptTokenHex(rawFebboxToken, vaultAesKey)
 val teleboxTokenEncHex = encryptTokenHex(rawTeleboxToken, vaultAesKey)
-val updateRepo = (System.getenv("UPDATE_REPO") ?: "").trim().ifEmpty { "fagmixy/oemixy" }
-val updateBranch = (System.getenv("UPDATE_BRANCH") ?: "").trim().ifEmpty { "main" }
+val updateRepo = providers.environmentVariable("UPDATE_REPO").orElse("").get().trim().ifEmpty { "fagmixy/oemixy" }
+val updateBranch = providers.environmentVariable("UPDATE_BRANCH").orElse("").get().trim().ifEmpty { "main" }
 
 android {
     namespace = "com.oemixy.app"

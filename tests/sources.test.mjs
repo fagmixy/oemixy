@@ -139,7 +139,10 @@ test('Release asset encryption, OE_KEY configuration, and R8/ProGuard keep rules
   const gradle = fs.readFileSync('app/build.gradle.kts', 'utf8');
   assert.ok(gradle.includes('isMinifyEnabled = true'));
   assert.ok(gradle.includes('isShrinkResources = true'));
-  assert.ok(gradle.includes('System.getenv("OE_KEY")'));
+  assert.ok(
+    gradle.includes('providers.environmentVariable("OE_KEY")') || gradle.includes('System.getenv("OE_KEY")')
+  );
+  assert.ok(gradle.includes('hasEncryptedIndexAsset'));
 
   const workflow = fs.readFileSync('.github/workflows/build-apk.yml', 'utf8');
   assert.ok(workflow.includes('secrets.OE_KEY'));

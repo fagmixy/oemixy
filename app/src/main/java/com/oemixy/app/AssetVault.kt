@@ -47,16 +47,25 @@ object AssetVault {
         return true
     }
 
-    fun decryptBytes(raw: ByteArray): ByteArray {
+    fun decryptBytesStrict(raw: ByteArray): ByteArray? {
         if (!isEncryptedPayload(raw)) return raw
-        val key = aesKeyBytes ?: return raw
+        val key = aesKeyBytes ?: run {
+            android.util.Log.e("OEMixyVault", "Encrypted payload found but VAULT_KEY_HEX/VAULT_PAD_HEX is missing.")
+            return null
+        }
         return runCatching {
             val iv = raw.copyOfRange(MAGIC.size, MAGIC.size + IV_LEN)
             val cipherBody = raw.copyOfRange(MAGIC.size + IV_LEN, raw.size)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, iv))
             cipher.doFinal(cipherBody)
-        }.getOrDefault(raw)
+        }.onFailure { err ->
+            android.util.Log.e("OEMixyVault", "AES-GCM decryption failed: ${err.message}")
+        }.getOrNull()
+    }
+
+    fun decryptBytes(raw: ByteArray): ByteArray {
+        return decryptBytesStrict(raw) ?: raw
     }
 
     fun encryptIfConfigured(plain: ByteArray): ByteArray {
@@ -80,6 +89,11 @@ object AssetVault {
         return ByteArrayInputStream(decryptBytes(raw))
     }
 
+    fun openDecryptedStreamStrict(raw: ByteArray): InputStream? {
+        val decrypted = decryptBytesStrict(raw) ?: return null
+        return ByteArrayInputStream(decrypted)
+    }
+
     fun decryptText(raw: ByteArray): String {
         return decryptBytes(raw).toString(Charsets.UTF_8)
     }
@@ -88,6 +102,14 @@ object AssetVault {
         return runCatching {
             val raw = assets.open(relPath).use { it.readBytes() }
             ByteArrayInputStream(decryptBytes(raw))
+        }.getOrNull()
+    }
+
+    fun openAssetDecryptedStreamStrict(assets: AssetManager, relPath: String): InputStream? {
+        return runCatching {
+            val raw = assets.open(relPath).use { it.readBytes() }
+            val decrypted = decryptBytesStrict(raw) ?: return null
+            ByteArrayInputStream(decrypted)
         }.getOrNull()
     }
 
