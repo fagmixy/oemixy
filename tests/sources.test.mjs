@@ -265,3 +265,49 @@ test('Encrypted index.html and all 25 sources/*.js decrypt cleanly and register 
   assert.ok(mainKt.includes('/oemixy_ota/index.html'));
 });
 
+test('Upgraded subtitles, player quality, TV Grid, 3D mode, story zoom, and D-Pad focus rules are wired across Kotlin and UI', () => {
+  const html = fs.readFileSync('app/src/main/assets/index.html', 'utf8');
+  const mainKt = fs.readFileSync('app/src/main/java/com/oemixy/app/MainActivity.kt', 'utf8');
+  const playerKt = fs.readFileSync('app/src/main/java/com/oemixy/app/PlayerActivity.kt', 'utf8');
+  const subMgrKt = fs.readFileSync('app/src/main/java/com/oemixy/app/SubtitleManager.kt', 'utf8');
+  const overlayKt = fs.readFileSync('app/src/main/java/com/oemixy/app/CustomSubtitleOverlayView.kt', 'utf8');
+
+  // Yellow-outline focus only (no opaque gradient yellow focus fills)
+  assert.equal(html.includes('linear-gradient(135deg, #f8c654, #e49c1a)'), false);
+  assert.ok(html.includes('data-style-opt="layout:grid"'));
+  assert.ok(html.includes('id="gridStage"'));
+  assert.ok(html.includes('id="subSizeSlider"'));
+  assert.ok(html.includes('id="subContourSlider"'));
+  assert.ok(html.includes('confirmSubProviders'));
+  assert.ok(html.includes('prov-status-badge'));
+  assert.ok(html.includes('btnStoryFontInc'));
+  assert.ok(html.includes('btnStoryFontDec'));
+  assert.ok(html.includes('btnStoryFontReset'));
+  assert.ok(html.includes('applyUi3d'));
+  assert.ok(html.includes('moveGeometricFocus'));
+  assert.ok(html.includes('savePreModalFocus'));
+  assert.ok(html.includes('normalizeSearchText'));
+
+  // MainActivity bridge & transparent window flags
+  assert.ok(mainKt.includes('fun setUi3dMode'));
+  assert.ok(mainKt.includes('FLAG_SHOW_WALLPAPER'));
+  assert.ok(mainKt.includes('"grid"'));
+
+  // SubtitleManager search candidates, per-media memory, offset, 16-64sp, 1-100%
+  assert.ok(subMgrKt.includes('data class SubtitleCandidate'));
+  assert.ok(subMgrKt.includes('fun searchSubtitlesForPlayer'));
+  assert.ok(subMgrKt.includes('fun getSubtitleOffset'));
+  assert.ok(subMgrKt.includes('fun saveRememberedSubtitle'));
+  assert.ok(subMgrKt.includes('64f'));
+  assert.ok(overlayKt.includes('64f'));
+
+  // PlayerActivity quick sub toggle, subtitle picker (Appliquer/Annuler), real quality dialog
+  assert.ok(playerKt.includes('btnQuickSubToggle'));
+  assert.ok(playerKt.includes('subtitlePickerOverlay'));
+  assert.ok(playerKt.includes('Appliquer'));
+  assert.ok(playerKt.includes('Annuler'));
+  assert.ok(playerKt.includes('applyQualityPresetToBuilder'));
+  assert.ok(playerKt.includes('findBestMatchingServerForPreset'));
+});
+
+

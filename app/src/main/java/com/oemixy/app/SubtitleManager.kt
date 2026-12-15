@@ -41,6 +41,7 @@ data class SubtitleStyleConfig(
     val textColor: String = "#FFFFFF",
     val contourEnabled: Boolean = true,
     val contourColor: String = "#000000",
+    val contourPercent: Int = 36,
     val contourWidthDp: Float = 2.5f,
     val bgEnabled: Boolean = false,
     val bgOpacity: Int = 80,
@@ -55,6 +56,7 @@ data class SubtitleStyleConfig(
         put("textColor", textColor)
         put("contourEnabled", contourEnabled)
         put("contourColor", contourColor)
+        put("contourPercent", contourPercent)
         put("contourWidthDp", contourWidthDp.toDouble())
         put("bgEnabled", bgEnabled)
         put("bgOpacity", bgOpacity)
@@ -63,6 +65,16 @@ data class SubtitleStyleConfig(
     }
 
     companion object {
+        fun percentToContourDp(percent: Int): Float {
+            val pct = percent.coerceIn(1, 100)
+            return 0.4f + (pct / 100f) * 7.6f
+        }
+
+        fun contourDpToPercent(dp: Float): Int {
+            val clamped = dp.coerceIn(0.4f, 8.0f)
+            return (((clamped - 0.4f) / 7.6f) * 100f).toInt().coerceIn(1, 100)
+        }
+
         fun fromJson(raw: String?): SubtitleStyleConfig {
             if (raw.isNullOrBlank()) return SubtitleStyleConfig()
             return runCatching {
@@ -75,17 +87,27 @@ data class SubtitleStyleConfig(
                 }
                 val bgOp = o.optInt("bgOpacity", if (legacyBgMode == "black") 85 else 80).coerceIn(1, 100)
                 val vPos = o.optInt("verticalPos", 8).coerceIn(1, 60)
+                val hasPct = o.has("contourPercent")
+                val rawDp = o.optDouble("contourWidthDp", 2.5).toFloat().coerceIn(0.4f, 8.0f)
+                val cPct = if (hasPct) {
+                    o.optInt("contourPercent", 36).coerceIn(1, 100)
+                } else {
+                    contourDpToPercent(rawDp)
+                }
+                val cDp = if (hasPct) percentToContourDp(cPct) else rawDp
+
                 SubtitleStyleConfig(
                     enabled = o.optBoolean("enabled", false),
                     preferredLang = o.optString("preferredLang", "ar").takeIf { it in listOf("ar", "fr", "en") } ?: "ar",
                     fontId = o.optString("fontId", "cairo").takeIf {
                         it in listOf("cairo", "tajawal", "noto_sans_arabic", "amiri", "readex_pro")
                     } ?: "cairo",
-                    sizeSp = o.optDouble("sizeSp", 22.0).toFloat().coerceIn(13f, 40f),
+                    sizeSp = o.optDouble("sizeSp", 22.0).toFloat().coerceIn(16f, 64f),
                     textColor = o.optString("textColor", "#FFFFFF").ifBlank { "#FFFFFF" },
                     contourEnabled = o.optBoolean("contourEnabled", true),
                     contourColor = o.optString("contourColor", "#000000").ifBlank { "#000000" },
-                    contourWidthDp = o.optDouble("contourWidthDp", 2.5).toFloat().coerceIn(0.5f, 7f),
+                    contourPercent = cPct,
+                    contourWidthDp = cDp,
                     bgEnabled = bgEn,
                     bgOpacity = bgOp,
                     verticalPos = vPos,
@@ -162,7 +184,29 @@ data class SubtitleCandidate(
     val label: String,
     val remoteUrl: String,
     var localUri: Uri? = null,
-    val isAiTranslated: Boolean = false
+    val isAiTranslated: Boolean = false,
+    val releaseName: String = "",
+    val langDisplay: String = ""
+) {
+    fun displayReleaseTitle(): String = releaseName.ifBlank { label }
+    fun displayLangAndSource(appLang: String = "ar"): String {
+        val langWord = langDisplay.ifBlank { SubtitleManager.shortLangName(langCode, appLang) }
+        return "$langWord • $providerDisplay"
+    }
+}
+
+data class SubtitleSearchResult(
+    val candidates: List<SubtitleCandidate>,
+    val providerNotes: List<String>,
+    val cleanQuery: String,
+    val season: Int?,
+    val episode: Int?
+)
+
+data class MediaQueryInfo(
+    val cleanTitle: String,
+    val season: Int? = null,
+    val episode: Int? = null
 )
 
 data class TimedSubtitleCue(
@@ -315,6 +359,111 @@ object SubtitleManager {
         else -> "Cairo"
     }
 
+    private const val KEY_MEM_SUB_PREFIX = "mem_sub_"
+    private const val KEY_OFFSET_PREFIX = "sub_offset_"
+
+    fun mediaPrefsKey(mediaTitle: String, streamTitle: String): String {
+        val info = extractMediaQueryInfo(mediaTitle, streamTitle)
+        val epTag = if (info.season != null || info.episode != null) {
+            "_s${info.season ?: 1}e${info.episode ?: 0}"
+        } else {
+            ""
+        }
+        val base = info.cleanTitle.lowercase().replace(Regex("\\s+"), "_").ifBlank { streamTitle.lowercase() }
+        return "${base}$epTag".hashCode().toString()
+    }
+
+    fun getSubtitleOffset(context: Context, mediaKey: String): Long {
+        if (mediaKey.isBlank()) return 0L
+        return context.getSharedPreferences(PREFS_SUBS, Context.MODE_PRIVATE)
+            .getLong("$KEY_OFFSET_PREFIX$mediaKey", 0L)
+    }
+
+    fun saveSubtitleOffset(context: Context, mediaKey: String, offsetMs: Long) {
+        if (mediaKey.isBlank()) return
+        context.getSharedPreferences(PREFS_SUBS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("$KEY_OFFSET_PREFIX$mediaKey", offsetMs)
+            .apply()
+    }
+
+    fun saveRememberedSubtitle(context: Context, mediaKey: String, candidate: SubtitleCandidate?) {
+        if (mediaKey.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS_SUBS, Context.MODE_PRIVATE)
+        if (candidate == null) {
+            prefs.edit().remove("$KEY_MEM_SUB_PREFIX$mediaKey").apply()
+            return
+        }
+        val obj = JSONObject().apply {
+            put("id", candidate.id)
+            put("provider", candidate.provider)
+            put("providerDisplay", candidate.providerDisplay)
+            put("langCode", candidate.langCode)
+            put("label", candidate.label)
+            put("remoteUrl", candidate.remoteUrl)
+            put("localPath", candidate.localUri?.path.orEmpty())
+            put("isAiTranslated", candidate.isAiTranslated)
+            put("releaseName", candidate.releaseName)
+            put("langDisplay", candidate.langDisplay)
+        }
+        prefs.edit().putString("$KEY_MEM_SUB_PREFIX$mediaKey", obj.toString()).apply()
+    }
+
+    fun getRememberedSubtitle(context: Context, mediaKey: String): SubtitleCandidate? {
+        if (mediaKey.isBlank()) return null
+        val raw = context.getSharedPreferences(PREFS_SUBS, Context.MODE_PRIVATE)
+            .getString("$KEY_MEM_SUB_PREFIX$mediaKey", null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            val lp = o.optString("localPath", "")
+            val uri = if (lp.isNotBlank() && File(lp).exists() && File(lp).length() > 20) {
+                Uri.fromFile(File(lp))
+            } else {
+                null
+            }
+            val remote = o.optString("remoteUrl", "")
+            if (uri == null && remote.isBlank()) return@runCatching null
+            SubtitleCandidate(
+                id = o.optString("id", ""),
+                provider = o.optString("provider", ""),
+                providerDisplay = o.optString("providerDisplay", ""),
+                langCode = o.optString("langCode", "ar"),
+                label = o.optString("label", ""),
+                remoteUrl = remote,
+                localUri = uri,
+                isAiTranslated = o.optBoolean("isAiTranslated", false),
+                releaseName = o.optString("releaseName", ""),
+                langDisplay = o.optString("langDisplay", "")
+            )
+        }.getOrNull()
+    }
+
+    fun extractMediaQueryInfo(mediaTitle: String, streamTitle: String = ""): MediaQueryInfo {
+        val combined = "$mediaTitle $streamTitle"
+        var season: Int? = null
+        var episode: Int? = null
+
+        val sxe = Regex("""\bS(\d{1,2})\s*E(\d{1,3})\b""", RegexOption.IGNORE_CASE).find(combined)
+            ?: Regex("""\b(\d{1,2})x(\d{1,3})\b""", RegexOption.IGNORE_CASE).find(combined)
+        if (sxe != null) {
+            season = sxe.groupValues[1].toIntOrNull()
+            episode = sxe.groupValues[2].toIntOrNull()
+        } else {
+            val sMatch = Regex("""(?:Season|الموسم|موسم)\s*(\d{1,2})""", RegexOption.IGNORE_CASE).find(combined)
+            val eMatch = Regex("""(?:Episode|Ep|الحلقة|حلقة)\s*(\d{1,3})""", RegexOption.IGNORE_CASE).find(combined)
+            if (sMatch != null) season = sMatch.groupValues[1].toIntOrNull()
+            if (eMatch != null) episode = eMatch.groupValues[1].toIntOrNull()
+        }
+        if (episode != null && season == null) season = 1
+
+        val stripped = mediaTitle
+            .replace(Regex("""\bS\d{1,2}\s*E\d{1,3}\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""(?:Season|الموسم|موسم)\s*\d{1,2}""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""(?:Episode|Ep|الحلقة|حلقة)\s*\d{1,3}""", RegexOption.IGNORE_CASE), "")
+            .trim()
+        return MediaQueryInfo(cleanSearchQuery(stripped.ifBlank { mediaTitle }), season, episode)
+    }
+
     fun cleanSearchQuery(rawTitle: String): String {
         val cleaned = rawTitle
             .replace(Regex("^(?:فيلم|مسلسل|انمي|أنمي|الحلقة|حلقة|موسم|مشاهدة|تحميل)\\s+"), "")
@@ -387,12 +536,13 @@ object SubtitleManager {
         return cues
     }
 
-    fun lookupCuesAt(cues: List<TimedSubtitleCue>, positionMs: Long): List<String> {
-        if (cues.isEmpty() || positionMs < 0L) return emptyList()
+    fun lookupCuesAt(cues: List<TimedSubtitleCue>, positionMs: Long, offsetMs: Long = 0L): List<String> {
+        val effectivePos = positionMs - offsetMs
+        if (cues.isEmpty() || effectivePos < 0L) return emptyList()
         val active = mutableListOf<String>()
         for (cue in cues) {
-            if (cue.startMs > positionMs) break
-            if (positionMs in cue.startMs..cue.endMs) {
+            if (cue.startMs > effectivePos) break
+            if (effectivePos in cue.startMs..cue.endMs) {
                 active.add(cue.text)
             }
         }
@@ -405,6 +555,27 @@ object SubtitleManager {
             l.startsWith("ar") -> "ar"
             l.startsWith("fr") -> "fr"
             else -> "en"
+        }
+    }
+
+    fun shortLangName(code: String, appLang: String = "ar"): String {
+        val norm = normalizeLang(code)
+        return when (appLang) {
+            "fr" -> when (norm) {
+                "ar" -> "arabe"
+                "fr" -> "français"
+                else -> "anglais"
+            }
+            "en" -> when (norm) {
+                "ar" -> "Arabic"
+                "fr" -> "French"
+                else -> "English"
+            }
+            else -> when (norm) {
+                "ar" -> "العربية"
+                "fr" -> "الفرنسية"
+                else -> "الإنجليزية"
+            }
         }
     }
 
@@ -460,37 +631,80 @@ object SubtitleManager {
     suspend fun searchAllEnabledProviders(
         context: Context,
         mediaTitle: String
-    ): List<SubtitleCandidate> = withContext(Dispatchers.IO) {
-        val cleanName = cleanSearchQuery(mediaTitle)
-        if (cleanName.length < 2) return@withContext emptyList()
+    ): List<SubtitleCandidate> {
+        val style = getStyleConfig(context)
+        return searchSubtitlesForPlayer(
+            context = context,
+            mediaTitle = mediaTitle,
+            streamTitle = "",
+            targetLang = style.preferredLang,
+            appLang = "ar"
+        ).candidates
+    }
+
+    suspend fun searchSubtitlesForPlayer(
+        context: Context,
+        mediaTitle: String,
+        streamTitle: String = "",
+        targetLang: String = "ar",
+        appLang: String = "ar"
+    ): SubtitleSearchResult = withContext(Dispatchers.IO) {
+        val qInfo = extractMediaQueryInfo(mediaTitle, streamTitle)
+        val cleanName = qInfo.cleanTitle
+        val normTarget = normalizeLang(targetLang)
+        if (cleanName.length < 2) {
+            return@withContext SubtitleSearchResult(
+                candidates = emptyList(),
+                providerNotes = listOf("اسم الفيلم أو المسلسل غير كافٍ للبحث"),
+                cleanQuery = cleanName,
+                season = qInfo.season,
+                episode = qInfo.episode
+            )
+        }
 
         val creds = getProvidersConfig(context)
         val client = buildClient()
         val subCacheDir = File(context.cacheDir, "subtitles").apply { mkdirs() }
+        val imdbPair = resolveImdbId(client, cleanName, preferSeries = qInfo.episode != null)
 
-        val imdbPair = resolveImdbId(client, cleanName)
+        val notes = java.util.Collections.synchronizedList(mutableListOf<String>())
         val results = mutableListOf<SubtitleCandidate>()
 
         coroutineScope {
             val jobs = listOf(
                 async {
                     if (creds.opensubtitles.enabled) {
-                        searchOpenSubtitles(client, cleanName, imdbPair, creds.opensubtitles, subCacheDir)
-                    } else emptyList()
+                        searchOpenSubtitles(
+                            client, cleanName, imdbPair, qInfo.season, qInfo.episode,
+                            normTarget, appLang, creds.opensubtitles, subCacheDir, notes
+                        )
+                    } else {
+                        notes.add("OpenSubtitles: معطّل من الإعدادات")
+                        emptyList()
+                    }
                 },
                 async {
                     if (creds.subdl.enabled) {
-                        searchSubDl(client, cleanName, imdbPair?.first.orEmpty(), creds.subdl, subCacheDir)
-                    } else emptyList()
+                        searchSubDl(
+                            client, cleanName, imdbPair?.first.orEmpty(), qInfo.season, qInfo.episode,
+                            normTarget, appLang, creds.subdl, subCacheDir, notes
+                        )
+                    } else {
+                        notes.add("SubDL: معطّل من الإعدادات")
+                        emptyList()
+                    }
                 },
                 async {
                     if (creds.podnapisi.enabled) {
-                        searchPodnapisi(client, cleanName)
-                    } else emptyList()
+                        searchPodnapisi(client, cleanName, qInfo.season, qInfo.episode, normTarget, appLang, notes)
+                    } else {
+                        notes.add("Podnapisi: معطّل من الإعدادات")
+                        emptyList()
+                    }
                 },
                 async {
                     if (creds.subscene.enabled) {
-                        searchSubscene(client, cleanName)
+                        searchSubscene(client, cleanName, normTarget, appLang)
                     } else emptyList()
                 }
             )
@@ -499,9 +713,27 @@ object SubtitleManager {
             }
         }
 
-        // Deduplicate by remoteUrl or provider+lang
         val seen = mutableSetOf<String>()
-        results.filter { seen.add("${it.provider}:${it.langCode}:${it.remoteUrl}") }
+        val deduped = results.filter { seen.add("${it.provider}:${it.langCode}:${it.remoteUrl}") }
+        val sorted = deduped.sortedWith(
+            compareBy<SubtitleCandidate> { if (it.langCode == normTarget) 0 else 1 }
+                .thenBy {
+                    when (it.provider) {
+                        "opensubtitles" -> 0
+                        "subdl" -> 1
+                        "podnapisi" -> 2
+                        else -> 3
+                    }
+                }
+        )
+
+        SubtitleSearchResult(
+            candidates = sorted,
+            providerNotes = notes.toList(),
+            cleanQuery = cleanName,
+            season = qInfo.season,
+            episode = qInfo.episode
+        )
     }
 
     suspend fun ensureLocalSrtFile(
@@ -611,9 +843,10 @@ object SubtitleManager {
         return utf8.removePrefix("\uFEFF")
     }
 
-    private fun resolveImdbId(client: OkHttpClient, cleanName: String): Pair<String, String>? {
+    private fun resolveImdbId(client: OkHttpClient, cleanName: String, preferSeries: Boolean = false): Pair<String, String>? {
         val q = URLEncoder.encode(cleanName, "UTF-8")
-        for (type in listOf("movie", "series")) {
+        val order = if (preferSeries) listOf("series", "movie") else listOf("movie", "series")
+        for (type in order) {
             val req = Request.Builder()
                 .url("https://v3-cinemeta.strem.io/catalog/$type/top/search=$q.json")
                 .header("User-Agent", DEFAULT_UA)
@@ -634,97 +867,161 @@ object SubtitleManager {
         client: OkHttpClient,
         cleanName: String,
         imdbPair: Pair<String, String>?,
+        season: Int?,
+        episode: Int?,
+        targetLang: String,
+        appLang: String,
         cred: ProviderCredential,
-        subCacheDir: File
+        subCacheDir: File,
+        notes: MutableList<String>
     ): List<SubtitleCandidate> {
         val out = mutableListOf<SubtitleCandidate>()
+        val langsCsv = "$targetLang,ar,fr,en".split(",").distinct().joinToString(",")
 
         // Official REST v1 if user entered an API key
         if (cred.apiKey.isNotBlank()) {
             runCatching {
                 val q = URLEncoder.encode(cleanName, "UTF-8")
-                val url = if (imdbPair != null) {
-                    "https://api.opensubtitles.com/api/v1/subtitles?imdb_id=${imdbPair.first.removePrefix("tt")}&languages=ar,fr,en"
+                val base = if (imdbPair != null) {
+                    "https://api.opensubtitles.com/api/v1/subtitles?imdb_id=${imdbPair.first.removePrefix("tt")}&languages=$targetLang"
                 } else {
-                    "https://api.opensubtitles.com/api/v1/subtitles?query=$q&languages=ar,fr,en"
+                    "https://api.opensubtitles.com/api/v1/subtitles?query=$q&languages=$targetLang"
                 }
+                val epParams = buildString {
+                    if (season != null && episode != null) {
+                        append("&season_number=$season&episode_number=$episode")
+                    }
+                }
+                val url = base + epParams
                 val req = Request.Builder()
                     .url(url)
                     .header("Api-Key", cred.apiKey.trim())
-                    .header("User-Agent", "OEMixy v10")
+                    .header("User-Agent", "OEMixy v11")
                     .header("Accept", "application/json")
                     .build()
-                val body = client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-                val data = JSONObject(body ?: "{}").optJSONArray("data") ?: JSONArray()
-                val picked = mutableSetOf<String>()
-                for (i in 0 until data.length()) {
-                    val attr = data.optJSONObject(i)?.optJSONObject("attributes") ?: continue
-                    val lang = normalizeLang(attr.optString("language", "en"))
-                    val fileId = attr.optJSONArray("files")?.optJSONObject(0)?.optLong("file_id", 0L) ?: 0L
-                    if (fileId > 0L && picked.add("os_api_$lang")) {
-                        val rel = attr.optString("release", "").take(32)
-                        out.add(
-                            SubtitleCandidate(
-                                id = "os_api_${fileId}",
-                                provider = "opensubtitles",
-                                providerDisplay = "OpenSubtitles",
-                                langCode = lang,
-                                label = "${langDisplayName(lang)}${if (rel.isNotBlank()) " • $rel" else ""}",
-                                remoteUrl = "os_file_id:$fileId"
-                            )
-                        )
-                    }
+                val respPair = client.newCall(req).execute().use { r ->
+                    r.code to r.body?.string().orEmpty()
                 }
+                if (respPair.first in 200..299 && respPair.second.isNotBlank()) {
+                    val data = JSONObject(respPair.second).optJSONArray("data") ?: JSONArray()
+                    for (i in 0 until data.length()) {
+                        if (out.size >= 10) break
+                        val attr = data.optJSONObject(i)?.optJSONObject("attributes") ?: continue
+                        val lang = normalizeLang(attr.optString("language", targetLang))
+                        val fileObj = attr.optJSONArray("files")?.optJSONObject(0)
+                        val fileId = fileObj?.optLong("file_id", 0L) ?: 0L
+                        if (fileId > 0L) {
+                            val rawFileName = fileObj?.optString("file_name", "").orEmpty().trim()
+                            val rel = attr.optString("release", "").trim().ifBlank { rawFileName }.ifBlank { cleanName }
+                            out.add(
+                                SubtitleCandidate(
+                                    id = "os_api_${fileId}",
+                                    provider = "opensubtitles",
+                                    providerDisplay = "OpenSubtitles",
+                                    langCode = lang,
+                                    label = "$rel • ${shortLangName(lang, appLang)}",
+                                    remoteUrl = "os_file_id:$fileId",
+                                    releaseName = rel,
+                                    langDisplay = shortLangName(lang, appLang)
+                                )
+                            )
+                        }
+                    }
+                } else if (respPair.first == 401 || respPair.first == 403) {
+                    notes.add("OpenSubtitles: مفتاح API أو بيانات الدخول غير صالحة (${respPair.first})")
+                } else if (respPair.first == 429) {
+                    notes.add("OpenSubtitles: تم تجاوز حد الطلبات مؤقتاً (429)")
+                } else if (respPair.first >= 400) {
+                    notes.add("OpenSubtitles: خطأ من الخادم (${respPair.first})")
+                }
+            }.onFailure {
+                notes.add("OpenSubtitles: تعذر الاتصال بالخادم")
             }
         }
 
-        // OpenSubtitles v3 Stremio bridge (works out-of-the-box for AR/FR/EN when user hasn't entered personal API key)
+        // OpenSubtitles v3 Stremio bridge fallback / free results
         if (out.isEmpty() && imdbPair != null) {
             runCatching {
                 val (imdbId, mediaType) = imdbPair
+                val idPath = if (mediaType == "series" && season != null && episode != null) {
+                    "$imdbId:$season:$episode"
+                } else {
+                    imdbId
+                }
                 val req = Request.Builder()
-                    .url("https://opensubtitles-v3.strem.io/subtitles/$mediaType/$imdbId.json")
+                    .url("https://opensubtitles-v3.strem.io/subtitles/$mediaType/$idPath.json")
                     .header("User-Agent", DEFAULT_UA)
                     .build()
                 val body = client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
                 val arr = JSONObject(body ?: "{}").optJSONArray("subtitles") ?: JSONArray()
-                val targets = listOf("ara" to "ar", "fre" to "fr", "fra" to "fr", "eng" to "en")
-                val pickedLangs = mutableSetOf<String>()
-                for ((osCode, iso2) in targets) {
-                    if (pickedLangs.contains(iso2)) continue
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val l = obj.optString("lang", "").lowercase()
-                        if (l == osCode || l == iso2) {
-                            val dlUrl = obj.optString("url", "").trim()
-                            if (dlUrl.startsWith("http")) {
-                                pickedLangs.add(iso2)
-                                val localFile = File(subCacheDir, "sub_os_${imdbId}_$iso2.srt")
-                                val dlBytes = runCatching {
-                                    client.newCall(Request.Builder().url(dlUrl).header("User-Agent", DEFAULT_UA).build())
-                                        .execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
-                                }.getOrNull()
-                                var savedUri: Uri? = null
-                                if (dlBytes != null && extractSrtFromBytes(dlBytes, localFile)) {
-                                    savedUri = Uri.fromFile(localFile)
-                                }
-                                out.add(
-                                    SubtitleCandidate(
-                                        id = "os_${imdbId}_$iso2",
-                                        provider = "opensubtitles",
-                                        providerDisplay = "OpenSubtitles",
-                                        langCode = iso2,
-                                        label = "${langDisplayName(iso2)} • OpenSubtitles",
-                                        remoteUrl = dlUrl,
-                                        localUri = savedUri
-                                    )
+                val targetIso3 = when (targetLang) {
+                    "ar" -> listOf("ara", "ar")
+                    "fr" -> listOf("fre", "fra", "fr")
+                    else -> listOf("eng", "en")
+                }
+                var added = 0
+                for (i in 0 until arr.length()) {
+                    if (added >= 8) break
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val l = obj.optString("lang", "").lowercase()
+                    if (l in targetIso3) {
+                        val dlUrl = obj.optString("url", "").trim()
+                        if (dlUrl.startsWith("http")) {
+                            val rawTitle = obj.optString("SubFileName", obj.optString("id", "")).trim()
+                            val rel = if (rawTitle.length > 3 && !rawTitle.all { it.isDigit() }) {
+                                rawTitle
+                            } else {
+                                "$cleanName (${if (season != null && episode != null) "S${season}E${episode} " else ""}#${added + 1})"
+                            }
+                            out.add(
+                                SubtitleCandidate(
+                                    id = "os_v3_${imdbId}_${targetLang}_$added",
+                                    provider = "opensubtitles",
+                                    providerDisplay = "OpenSubtitles",
+                                    langCode = targetLang,
+                                    label = "$rel • ${shortLangName(targetLang, appLang)}",
+                                    remoteUrl = dlUrl,
+                                    releaseName = rel,
+                                    langDisplay = shortLangName(targetLang, appLang)
                                 )
-                                break
+                            )
+                            added++
+                        }
+                    }
+                }
+                // Keep backup language cache only if no targetLang found in OpenSubtitles at all
+                if (added == 0 && cred.apiKey.isBlank()) {
+                    for (langIso in langsCsv.split(",")) {
+                        if (langIso == targetLang) continue
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            if (normalizeLang(obj.optString("lang", "")) == langIso) {
+                                val dlUrl = obj.optString("url", "").trim()
+                                if (dlUrl.startsWith("http")) {
+                                    val localFile = File(subCacheDir, "sub_os_${imdbId}_$langIso.srt")
+                                    out.add(
+                                        SubtitleCandidate(
+                                            id = "os_${imdbId}_$langIso",
+                                            provider = "opensubtitles",
+                                            providerDisplay = "OpenSubtitles",
+                                            langCode = langIso,
+                                            label = "$cleanName • ${shortLangName(langIso, appLang)}",
+                                            remoteUrl = dlUrl,
+                                            localUri = if (localFile.exists() && localFile.length() > 25) Uri.fromFile(localFile) else null,
+                                            releaseName = "$cleanName (${langIso.uppercase()})",
+                                            langDisplay = shortLangName(langIso, appLang)
+                                        )
+                                    )
+                                    break
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+        if (out.none { it.langCode == targetLang } && cred.apiKey.isBlank()) {
+            notes.add("OpenSubtitles: لا توجد نتائج لـ $targetLang (يُنصح بإدخال API Key)")
         }
         return out
     }
@@ -746,7 +1043,7 @@ object SubtitleManager {
                     .url("https://api.opensubtitles.com/api/v1/login")
                     .post(loginJson)
                     .header("Api-Key", cred.apiKey.trim())
-                    .header("User-Agent", "OEMixy v10")
+                    .header("User-Agent", "OEMixy v11")
                     .header("Accept", "application/json")
                     .build()
                 val lBody = client.newCall(lReq).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
@@ -759,7 +1056,7 @@ object SubtitleManager {
                 .url("https://api.opensubtitles.com/api/v1/download")
                 .post(dlBody)
                 .header("Api-Key", cred.apiKey.trim())
-                .header("User-Agent", "OEMixy v10")
+                .header("User-Agent", "OEMixy v11")
                 .header("Accept", "application/json")
             if (bearer.isNotBlank()) dReqBuilder.header("Authorization", "Bearer $bearer")
 
@@ -772,89 +1069,135 @@ object SubtitleManager {
         client: OkHttpClient,
         cleanName: String,
         imdbId: String,
+        season: Int?,
+        episode: Int?,
+        targetLang: String,
+        appLang: String,
         cred: ProviderCredential,
-        subCacheDir: File
+        @Suppress("UNUSED_PARAMETER") subCacheDir: File,
+        notes: MutableList<String>
     ): List<SubtitleCandidate> {
-        if (cred.apiKey.isBlank()) return emptyList()
+        if (cred.apiKey.isBlank()) {
+            notes.add("SubDL: يتطلب إدخال مفتاح API Key في الإعدادات")
+            return emptyList()
+        }
         val out = mutableListOf<SubtitleCandidate>()
         runCatching {
             val q = URLEncoder.encode(cleanName, "UTF-8")
             val apiKey = URLEncoder.encode(cred.apiKey.trim(), "UTF-8")
             val queryParam = if (imdbId.startsWith("tt")) "imdb_id=$imdbId" else "film_name=$q"
-            val url = "https://api.subdl.com/api/v1/subtitles?api_key=$apiKey&$queryParam&languages=AR,FR,EN&subs_per_page=10"
+            val epParams = buildString {
+                if (season != null) append("&season_number=$season")
+                if (episode != null) append("&episode_number=$episode")
+            }
+            val url = "https://api.subdl.com/api/v1/subtitles?api_key=$apiKey&$queryParam$epParams&languages=${targetLang.uppercase()}&subs_per_page=15"
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_UA).build()
-            val body = client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-            val arr = JSONObject(body ?: "{}").optJSONArray("subtitles") ?: JSONArray()
-            val picked = mutableSetOf<String>()
+            val respPair = client.newCall(req).execute().use { r ->
+                r.code to r.body?.string().orEmpty()
+            }
+            if (respPair.first !in 200..299 || respPair.second.isBlank()) {
+                notes.add("SubDL: خطأ من الخادم (${respPair.first})")
+                return@runCatching
+            }
+            val rootJson = JSONObject(respPair.second)
+            if (!rootJson.optBoolean("status", true)) {
+                val msg = rootJson.optString("message", "").ifBlank { "تحقق من مفتاح API Key" }
+                notes.add("SubDL: $msg")
+                return@runCatching
+            }
+            val arr = rootJson.optJSONArray("subtitles") ?: JSONArray()
             for (i in 0 until arr.length()) {
+                if (out.size >= 10) break
                 val obj = arr.optJSONObject(i) ?: continue
-                val lang = normalizeLang(obj.optString("lang", obj.optString("language", "en")))
+                val lang = normalizeLang(obj.optString("lang", obj.optString("language", targetLang)))
                 val dlPath = obj.optString("url", "").trim()
-                if (dlPath.isBlank() || !picked.add(lang)) continue
+                if (dlPath.isBlank()) continue
                 val dlUrl = if (dlPath.startsWith("http")) dlPath else "https://dl.subdl.com$dlPath"
-                val rel = obj.optString("release_name", "").take(28)
-                val dest = File(subCacheDir, "sub_subdl_${lang}_${dlUrl.hashCode()}.srt")
-                var savedUri: Uri? = null
-                val bytes = runCatching {
-                    client.newCall(Request.Builder().url(dlUrl).header("User-Agent", DEFAULT_UA).build())
-                        .execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
-                }.getOrNull()
-                if (bytes != null && extractSrtFromBytes(bytes, dest)) savedUri = Uri.fromFile(dest)
+                val rel = obj.optString("release_name", obj.optString("name", "")).trim().ifBlank { cleanName }
                 out.add(
                     SubtitleCandidate(
-                        id = "subdl_${lang}_$i",
+                        id = "subdl_${lang}_${i}_${dlUrl.hashCode()}",
                         provider = "subdl",
                         providerDisplay = "SubDL",
                         langCode = lang,
-                        label = "${langDisplayName(lang)} • SubDL${if (rel.isNotBlank()) " ($rel)" else ""}",
+                        label = "$rel • ${shortLangName(lang, appLang)}",
                         remoteUrl = dlUrl,
-                        localUri = savedUri
+                        releaseName = rel,
+                        langDisplay = shortLangName(lang, appLang)
                     )
                 )
             }
+            if (out.isEmpty()) notes.add("SubDL: لا توجد نتائج مطابقة")
+        }.onFailure {
+            notes.add("SubDL: تعذر الاتصال بالخادم")
         }
         return out
     }
 
     private fun searchPodnapisi(
         client: OkHttpClient,
-        cleanName: String
+        cleanName: String,
+        season: Int?,
+        episode: Int?,
+        targetLang: String,
+        appLang: String,
+        notes: MutableList<String>
     ): List<SubtitleCandidate> {
         val out = mutableListOf<SubtitleCandidate>()
         val q = URLEncoder.encode(cleanName, "UTF-8")
-        for (lang in listOf("ar", "fr", "en")) {
-            runCatching {
-                val url = "https://www.podnapisi.net/subtitles/search/?keywords=$q&language=$lang&sXML=1"
-                val req = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", DEFAULT_UA)
-                    .build()
-                val xml = client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-                if (!xml.isNullOrBlank()) {
-                    val m = Regex("<pid>([^<]+)</pid>").find(xml)
-                    val pid = m?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                    if (pid.isNotBlank()) {
-                        val dlUrl = "https://www.podnapisi.net/subtitles/$pid/download"
-                        out.add(
-                            SubtitleCandidate(
-                                id = "podnapisi_${lang}_$pid",
-                                provider = "podnapisi",
-                                providerDisplay = "Podnapisi",
-                                langCode = lang,
-                                label = "${langDisplayName(lang)} • Podnapisi",
-                                remoteUrl = dlUrl
-                            )
-                        )
-                    }
-                }
+        runCatching {
+            val epParams = buildString {
+                if (season != null) append("&sS=$season")
+                if (episode != null) append("&sE=$episode")
             }
+            val url = "https://www.podnapisi.net/subtitles/search/?keywords=$q&language=$targetLang$epParams&sXML=1"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", DEFAULT_UA)
+                .build()
+            val respPair = client.newCall(req).execute().use { r ->
+                r.code to r.body?.string().orEmpty()
+            }
+            val xml = respPair.second
+            if (respPair.first !in 200..299 || xml.isBlank()) {
+                notes.add("Podnapisi: تعذر جلب النتائج (${respPair.first})")
+                return@runCatching
+            }
+            val subtitleBlocks = Regex("<subtitle>([\\s\\S]*?)</subtitle>").findAll(xml).toList()
+            for (blk in subtitleBlocks) {
+                if (out.size >= 10) break
+                val inner = blk.groupValues[1]
+                val pid = Regex("<pid>([^<]+)</pid>").find(inner)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                if (pid.isBlank()) continue
+                val relTag = Regex("<release>([^<]+)</release>").find(inner)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                val titleTag = Regex("<title>([^<]+)</title>").find(inner)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                val rel = relTag.ifBlank { titleTag }.ifBlank { "$cleanName ($pid)" }
+                val dlUrl = "https://www.podnapisi.net/subtitles/$pid/download"
+                out.add(
+                    SubtitleCandidate(
+                        id = "podnapisi_${targetLang}_$pid",
+                        provider = "podnapisi",
+                        providerDisplay = "Podnapisi",
+                        langCode = targetLang,
+                        label = "$rel • ${shortLangName(targetLang, appLang)}",
+                        remoteUrl = dlUrl,
+                        releaseName = rel,
+                        langDisplay = shortLangName(targetLang, appLang)
+                    )
+                )
+            }
+            if (out.isEmpty()) notes.add("Podnapisi: لا توجد نتائج مطابقة")
+        }.onFailure {
+            notes.add("Podnapisi: تعذر الاتصال بالخادم")
         }
         return out
     }
 
     private fun searchSubscene(
         client: OkHttpClient,
-        cleanName: String
+        cleanName: String,
+        targetLang: String,
+        appLang: String
     ): List<SubtitleCandidate> {
         val out = mutableListOf<SubtitleCandidate>()
         runCatching {
@@ -874,22 +1217,33 @@ object SubtitleManager {
             val listHtml = client.newCall(pageReq).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
                 ?: return@runCatching
 
-            val targets = listOf("arabic" to "ar", "french" to "fr", "english" to "en")
-            for ((langWord, iso2) in targets) {
-                val subMatch = Regex("""href="(/subtitles/[^"]+/$langWord/\d+)"[^>]*>""", RegexOption.IGNORE_CASE)
-                    .find(listHtml)?.groupValues?.getOrNull(1)
-                if (!subMatch.isNullOrBlank()) {
-                    out.add(
-                        SubtitleCandidate(
-                            id = "subscene_$iso2",
-                            provider = "subscene",
-                            providerDisplay = "Subscene",
-                            langCode = iso2,
-                            label = "${langDisplayName(iso2)} • Subscene",
-                            remoteUrl = "https://subscene.com$subMatch"
-                        )
+            val langWord = when (targetLang) {
+                "ar" -> "arabic"
+                "fr" -> "french"
+                else -> "english"
+            }
+            val matches = Regex(
+                """href="(/subtitles/[^"]+/$langWord/\d+)"[^>]*>([\s\S]*?)</a>""",
+                RegexOption.IGNORE_CASE
+            ).findAll(listHtml).take(6)
+            var idx = 0
+            for (m in matches) {
+                val subMatch = m.groupValues[1]
+                val innerText = m.groupValues[2].replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+                val rel = innerText.replace(Regex("^(Arabic|French|English)\\s+", RegexOption.IGNORE_CASE), "")
+                    .ifBlank { cleanName }
+                out.add(
+                    SubtitleCandidate(
+                        id = "subscene_${targetLang}_${idx++}",
+                        provider = "subscene",
+                        providerDisplay = "Subscene",
+                        langCode = targetLang,
+                        label = "$rel • ${shortLangName(targetLang, appLang)}",
+                        remoteUrl = "https://subscene.com$subMatch",
+                        releaseName = rel,
+                        langDisplay = shortLangName(targetLang, appLang)
                     )
-                }
+                )
             }
         }
         return out

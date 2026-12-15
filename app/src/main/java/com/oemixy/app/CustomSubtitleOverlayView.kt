@@ -53,14 +53,16 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
     fun applyStyle(config: SubtitleStyleConfig) {
         styleConfig = config
         val typeface = SubtitleManager.getFontTypeface(context, config.fontId)
+        val clampedSizeSp = config.sizeSp.coerceIn(16f, 64f)
         val pxSize = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP,
-            config.sizeSp,
+            clampedSizeSp,
             resources.displayMetrics
         )
+        val effectiveDp = SubtitleStyleConfig.percentToContourDp(config.contourPercent.coerceIn(1, 100))
         val strokePx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
-            config.contourWidthDp,
+            effectiveDp,
             resources.displayMetrics
         )
 
@@ -132,7 +134,7 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
         val text = linesText
         if (text.isBlank() || width <= 0 || height <= 0) return
 
-        val horizontalPadding = (width * 0.08f).toInt().coerceAtLeast(24)
+        val horizontalPadding = (width * 0.06f).toInt().coerceAtLeast(24)
         val maxLayoutWidth = (width - horizontalPadding * 2).coerceAtLeast(100)
 
         val fillLayout = StaticLayout.Builder
@@ -151,14 +153,16 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
         val blockH = fillLayout.height.toFloat()
         val posPct = styleConfig.verticalPos.coerceIn(1, 60)
         val bottomMargin = dp(10).toFloat() + (height * (posPct / 100f))
-        val startY = (height - bottomMargin - blockH).coerceIn(dp(12).toFloat(), (height - blockH - dp(8)).coerceAtLeast(dp(12).toFloat()))
+        val minTop = dp(12).toFloat()
+        val maxTop = (height - blockH - dp(8)).coerceAtLeast(minTop)
+        val startY = (height - bottomMargin - blockH).coerceIn(minTop, maxTop)
         val startX = (width - maxLayoutWidth) / 2f
 
         if (styleConfig.bgEnabled) {
-            val boxLeft = (width - blockW) / 2f - dp(8)
-            val boxRight = (width + blockW) / 2f + dp(8)
-            val boxTop = startY - dp(6)
-            val boxBottom = startY + blockH + dp(6)
+            val boxLeft = ((width - blockW) / 2f - dp(8)).coerceAtLeast(dp(8).toFloat())
+            val boxRight = ((width + blockW) / 2f + dp(8)).coerceAtMost((width - dp(8)).toFloat())
+            val boxTop = (startY - dp(6)).coerceAtLeast(dp(4).toFloat())
+            val boxBottom = (startY + blockH + dp(6)).coerceAtMost((height - dp(4)).toFloat())
             bgRect.set(boxLeft, boxTop, boxRight, boxBottom)
             val radius = dp(8).toFloat()
             canvas.drawRoundRect(bgRect, radius, radius, bgPaint)

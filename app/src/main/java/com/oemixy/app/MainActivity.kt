@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_LAYOUT = "layout_mode"
         private const val KEY_LANG = "app_lang"
         private const val KEY_UI_QUALITY = "ui_quality"
+        private const val KEY_UI_3D = "ui_3d_mode"
         private const val KEY_UI_FONT_SCALE = "ui_font_scale"
         private const val KEY_PLAYER_MODE = "player_mode"
         private const val PREFS_CF = "oemixy_cf_prefs"
@@ -174,6 +175,12 @@ class MainActivity : AppCompatActivity() {
         val initialTrans = savedTheme == "transparent"
         val initialBg = nativeBgColorForTheme(savedTheme)
         window.setBackgroundDrawable(ColorDrawable(initialBg))
+        if (initialTrans) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching { setTranslucent(initialTrans) }
         }
@@ -366,12 +373,14 @@ class MainActivity : AppCompatActivity() {
                     val layout = p.getString(KEY_LAYOUT, "vertical") ?: "vertical"
                     val lang = p.getString(KEY_LANG, "ar") ?: "ar"
                     val uiQuality = p.getString(KEY_UI_QUALITY, "auto") ?: "auto"
+                    val ui3d = p.getBoolean(KEY_UI_3D, false)
                     val uiFontScale = p.getString(KEY_UI_FONT_SCALE, "md") ?: "md"
                     val playerMode = p.getString(KEY_PLAYER_MODE, "internal") ?: "internal"
                     applyThemeToWeb(mode)
                     applyLayoutToWeb(layout)
                     applyLangToWeb(lang)
                     applyUiQualityToWeb(uiQuality)
+                    applyUi3dToWeb(ui3d)
                     applyUiFontScaleToWeb(uiFontScale)
                     applyPlayerModeToWeb(playerMode)
                     syncSubtitlePrefsToWeb()
@@ -652,6 +661,12 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
             window.setBackgroundDrawable(ColorDrawable(bgColor))
+            if (isTrans) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 runCatching { setTranslucent(isTrans) }
             }
@@ -667,6 +682,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyLayoutToWeb(layout: String) {
         val clean = when (layout) {
             "horizontal" -> "horizontal"
+            "grid" -> "grid"
             "phone" -> "phone"
             else -> "vertical"
         }
@@ -697,6 +713,12 @@ class MainActivity : AppCompatActivity() {
         val clean = if (q in listOf("auto", "4k", "fhd", "hd", "sd")) q else "auto"
         runOnUiThread {
             webView.evaluateJavascript("if (window.onAndroidUiQuality) window.onAndroidUiQuality('$clean');", null)
+        }
+    }
+
+    private fun applyUi3dToWeb(enabled: Boolean) {
+        runOnUiThread {
+            webView.evaluateJavascript("if (window.onAndroidUi3d) window.onAndroidUi3d(${if (enabled) "true" else "false"});", null)
         }
     }
 
@@ -1595,6 +1617,7 @@ class MainActivity : AppCompatActivity() {
         fun setLayoutMode(mode: String) {
             val clean = when (mode) {
                 "horizontal" -> "horizontal"
+                "grid" -> "grid"
                 "phone" -> "phone"
                 else -> "vertical"
             }
@@ -1627,6 +1650,15 @@ class MainActivity : AppCompatActivity() {
                 .putString(KEY_UI_QUALITY, clean)
                 .apply()
             applyUiQualityToWeb(clean)
+        }
+
+        @JavascriptInterface
+        fun setUi3dMode(enabled: Boolean) {
+            getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_UI_3D, enabled)
+                .apply()
+            applyUi3dToWeb(enabled)
         }
 
         @JavascriptInterface

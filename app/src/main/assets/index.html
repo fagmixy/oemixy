@@ -83,18 +83,63 @@
     body.fs-lg { --ui-scale: 1.12; }
     body.fs-xl { --ui-scale: 1.24; }
 
-    /* UI Render / Image Quality */
-    body.q-sd *, body.q-sd .top-btn, body.q-sd .h-card {
+    /* UI Render / Image Quality (Distinct real visual modes) */
+    body.q-sd *, body.q-sd .top-btn, body.q-sd .h-card, body.q-sd .grid-card, body.q-sd .row-item {
       transition: none !important;
       box-shadow: none !important;
+      backdrop-filter: none !important;
     }
-    body.q-sd img { image-rendering: auto; }
-    body.q-hd img { image-rendering: auto; }
+    body.q-sd img { image-rendering: auto; filter: none; }
+    body.q-hd img { image-rendering: auto; filter: contrast(1.01); }
+    body.q-fhd .preview-shell,
+    body.q-fhd .hero-banner,
+    body.q-fhd .modal-card {
+      backdrop-filter: blur(6px);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+    }
     body.q-fhd img, body.q-4k img, body.q-auto img {
       image-rendering: high-quality;
       -webkit-font-smoothing: antialiased;
     }
-    body.q-4k { text-rendering: optimizeLegibility; }
+    body.q-fhd img { filter: contrast(1.03) saturate(1.05); }
+    body.q-4k, body.q-auto {
+      text-rendering: optimizeLegibility;
+    }
+    body.q-4k .preview-shell,
+    body.q-4k .hero-banner,
+    body.q-4k .h-card,
+    body.q-4k .grid-card,
+    body.q-4k .modal-card,
+    body.q-auto .preview-shell,
+    body.q-auto .hero-banner,
+    body.q-auto .modal-card {
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    body.q-4k img { filter: contrast(1.06) saturate(1.08); }
+
+    /* Optional 3D UI Mode (off by default; preserves flat 2D for Auto/4K/FHD/HD/SD) */
+    body.ui-3d .workspace {
+      perspective: 1100px;
+    }
+    body.ui-3d .preview-shell,
+    body.ui-3d .hero-banner,
+    body.ui-3d .modal-card {
+      transform: perspective(1000px) translateZ(6px);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.14);
+    }
+    body.ui-3d .h-card,
+    body.ui-3d .grid-card,
+    body.ui-3d .row-item {
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.12s ease;
+    }
+    body.ui-3d .h-card.focused,
+    body.ui-3d .grid-card.focused {
+      transform: perspective(900px) translateZ(18px) rotateX(2deg) scale(1.03);
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.65), 0 0 0 2.5px var(--accent);
+    }
+    body.ui-3d .row-item.focused {
+      transform: perspective(900px) translateZ(10px) scale(1.01);
+    }
 
     button, input {
       font-family: inherit;
@@ -105,30 +150,45 @@
       outline: none;
     }
 
-    /* True Ultra-Transparent Theme (0 dark veil on html/body so TV wallpaper shines cleanly!) */
+    /* True Ultra-Transparent Theme */
     body.theme-transparent {
       --bg-main: transparent;
-      --bg-panel: rgba(8, 12, 18, 0.16);
-      --bg-subcard: rgba(12, 18, 28, 0.22);
-      --bg-row: rgba(10, 14, 22, 0.18);
-      --bg-row-focus: rgba(245, 185, 66, 0.30);
-      --bg-btn: rgba(12, 16, 24, 0.24);
-      --border-subtle: rgba(255, 255, 255, 0.22);
-      --border-strong: rgba(255, 255, 255, 0.38);
-      --text-dim: #eaf2fb;
+      --bg-panel: transparent;
+      --bg-subcard: rgba(0, 0, 0, 0.16);
+      --bg-row: rgba(0, 0, 0, 0.12);
+      --bg-row-focus: rgba(0, 0, 0, 0.12);
+      --bg-btn: rgba(0, 0, 0, 0.22);
+      --border-subtle: rgba(255, 255, 255, 0.34);
+      --border-strong: rgba(255, 255, 255, 0.58);
+      --text-dim: #f1f5f9;
       background: transparent !important;
     }
 
-    /* Additional Color Themes */
+    /* Gray Theme: Crisp white text, crisp white borders, transparent inner panels/cards */
     body.theme-gray {
-      --bg-main: #14181f;
-      --bg-panel: #1b212b;
-      --bg-subcard: #222936;
-      --bg-row: #1d232e;
-      --bg-row-focus: rgba(245, 185, 66, 0.20);
-      --bg-btn: rgba(34, 41, 54, 0.88);
-      --border-subtle: rgba(255, 255, 255, 0.14);
-      --text-dim: #c7d1df;
+      --bg-main: #181c24;
+      --bg-panel: transparent;
+      --bg-subcard: transparent;
+      --bg-row: rgba(255, 255, 255, 0.04);
+      --bg-row-focus: rgba(255, 255, 255, 0.04);
+      --bg-btn: rgba(255, 255, 255, 0.06);
+      --border-subtle: rgba(255, 255, 255, 0.45);
+      --border-strong: rgba(255, 255, 255, 0.78);
+      --text-main: #ffffff;
+      --text-dim: #f8fafc;
+    }
+    body.theme-gray .provider-card,
+    body.theme-gray .src-mgr-row,
+    body.theme-gray .style-option,
+    body.theme-gray .settings-tab-btn,
+    body.theme-gray .modal-btn {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.48);
+      color: #ffffff;
+    }
+    body.theme-gray .modal-card {
+      background: rgba(24, 28, 36, 0.94);
+      border-color: rgba(255, 255, 255, 0.55);
     }
 
     body.theme-blue {
@@ -136,9 +196,9 @@
       --bg-panel: #0a1933;
       --bg-subcard: #102447;
       --bg-row: #0d1f3c;
-      --bg-row-focus: rgba(56, 189, 248, 0.24);
+      --bg-row-focus: #0d1f3c;
       --bg-btn: rgba(16, 36, 71, 0.88);
-      --border-subtle: rgba(125, 211, 252, 0.18);
+      --border-subtle: rgba(125, 211, 252, 0.22);
       --accent: #38bdf8;
       --text-dim: #bae6fd;
     }
@@ -148,9 +208,9 @@
       --bg-panel: #270b11;
       --bg-subcard: #341018;
       --bg-row: #2c0d14;
-      --bg-row-focus: rgba(251, 113, 133, 0.24);
+      --bg-row-focus: #2c0d14;
       --bg-btn: rgba(52, 16, 24, 0.88);
-      --border-subtle: rgba(253, 164, 175, 0.18);
+      --border-subtle: rgba(253, 164, 175, 0.22);
       --accent: #fb7185;
       --text-dim: #fecdd3;
     }
@@ -160,9 +220,9 @@
       --bg-panel: #1b0f33;
       --bg-subcard: #251645;
       --bg-row: #1f123a;
-      --bg-row-focus: rgba(192, 132, 252, 0.24);
+      --bg-row-focus: #1f123a;
       --bg-btn: rgba(37, 22, 69, 0.88);
-      --border-subtle: rgba(216, 180, 254, 0.18);
+      --border-subtle: rgba(216, 180, 254, 0.22);
       --accent: #c084fc;
       --text-dim: #e9d5ff;
     }
@@ -172,9 +232,9 @@
       --bg-panel: #0b261c;
       --bg-subcard: #113527;
       --bg-row: #0e2c20;
-      --bg-row-focus: rgba(52, 211, 153, 0.24);
+      --bg-row-focus: #0e2c20;
       --bg-btn: rgba(17, 53, 39, 0.88);
-      --border-subtle: rgba(110, 231, 183, 0.18);
+      --border-subtle: rgba(110, 231, 183, 0.22);
       --accent: #34d399;
       --text-dim: #a7f3d0;
     }
@@ -183,9 +243,10 @@
     body.theme-transparent .info-title,
     body.theme-transparent .brand-text,
     body.theme-transparent .h-card-title,
+    body.theme-transparent .grid-card-title,
     body.theme-transparent .hero-banner-title,
     body.theme-transparent .p-card-title {
-      text-shadow: 0 1px 5px rgba(0, 0, 0, 0.96);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.96);
     }
 
     .app {
@@ -254,9 +315,9 @@
     }
 
     .top-btn.focused {
-      background: rgba(245, 185, 66, 0.26);
-      border-color: var(--accent);
-      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.75);
+      background: var(--bg-btn);
+      border: 2.5px solid #f5b942;
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.72);
       transform: scale(1.03);
       color: #ffffff;
     }
@@ -388,9 +449,9 @@
     }
 
     .row-item.focused {
-      background: var(--bg-row-focus);
-      border-color: var(--accent);
-      box-shadow: inset 0 0 0 1.5px rgba(245, 185, 66, 0.70);
+      background: var(--bg-row);
+      border: 2px solid #f5b942;
+      box-shadow: inset 0 0 0 1.5px rgba(245, 185, 66, 0.78);
     }
 
     .row-main {
@@ -592,8 +653,148 @@
        HORIZONTAL LAYOUT (Full-width Hero + Carousel — NO side rail frame!)
        ========================================================================= */
     .horizontal-stage,
-    .phone-stage {
+    .phone-stage,
+    .grid-stage {
       display: none;
+    }
+
+    /* =========================================================================
+       TV GRID LAYOUT (Multi-column responsive card grid for TV D-Pad)
+       ========================================================================= */
+    body.layout-grid .workspace {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    body.layout-grid .list-panel,
+    body.layout-grid .preview-panel,
+    body.layout-grid .horizontal-stage,
+    body.layout-grid .phone-stage {
+      display: none;
+    }
+
+    body.layout-grid .grid-stage {
+      grid-column: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .grid-stage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      flex: 0 0 auto;
+    }
+
+    .grid-stage-title {
+      font-size: calc(15px * var(--ui-scale));
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    .grid-stage-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 4px 4px 10px;
+    }
+
+    .grid-stage-scroll::-webkit-scrollbar { width: 4px; }
+    .grid-stage-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.25); border-radius: 4px; }
+
+    .tv-grid-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 14px;
+    }
+
+    .tv-grid-cards.compact-tiles {
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    }
+
+    .grid-card {
+      position: relative;
+      background: var(--bg-row);
+      border: 1.5px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .grid-card.focused {
+      background: var(--bg-row);
+      border: 2.5px solid #f5b942;
+      box-shadow: 0 0 0 2.5px rgba(245, 185, 66, 0.88);
+      transform: translateY(-2px);
+    }
+
+    .grid-card-poster {
+      width: 100%;
+      aspect-ratio: 2 / 3;
+      border-radius: 8px;
+      overflow: hidden;
+      background: rgba(4, 6, 10, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .grid-card-poster.square-tile {
+      aspect-ratio: 16 / 10;
+    }
+
+    .grid-card-poster img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .grid-card-title {
+      font-size: calc(13.5px * var(--ui-scale));
+      font-weight: 800;
+      color: #ffffff;
+      line-height: 1.3;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .grid-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-top: auto;
+    }
+
+    .grid-fav-btn {
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-subtle);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .grid-fav-btn.fav-active {
+      color: #f5b942;
+      border-color: #f5b942;
     }
 
     body.layout-horizontal .workspace {
@@ -604,7 +805,8 @@
 
     body.layout-horizontal .list-panel,
     body.layout-horizontal .preview-panel,
-    body.layout-horizontal .phone-stage {
+    body.layout-horizontal .phone-stage,
+    body.layout-horizontal .grid-stage {
       display: none;
     }
 
@@ -750,9 +952,9 @@
     }
 
     .h-card.focused {
-      background: var(--bg-row-focus);
-      border-color: var(--accent);
-      box-shadow: 0 0 0 2.5px rgba(245, 185, 66, 0.75);
+      background: var(--bg-row);
+      border: 2.5px solid #f5b942;
+      box-shadow: 0 0 0 2.5px rgba(245, 185, 66, 0.85);
       transform: translateY(-3px);
     }
 
@@ -841,7 +1043,8 @@
 
     body.layout-phone .list-panel,
     body.layout-phone .preview-panel,
-    body.layout-phone .horizontal-stage {
+    body.layout-phone .horizontal-stage,
+    body.layout-phone .grid-stage {
       display: none;
     }
 
@@ -1127,9 +1330,10 @@
     }
 
     .modal-btn.focused {
-      background: linear-gradient(135deg, #f8c654, #e49c1a);
-      color: #141006;
-      border-color: #ffffff;
+      background: #141b28;
+      color: #ffffff;
+      border: 2.5px solid #f5b942;
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.72);
       font-weight: 800;
     }
 
@@ -1140,28 +1344,27 @@
     }
 
     .style-option {
-      padding: 12px 10px;
+      padding: 11px 14px;
       border-radius: 9px;
       background: #111622;
-      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
       color: #ffffff;
-      font-size: 13px;
+      font-size: calc(14px * var(--ui-scale));
       font-weight: 700;
       text-align: center;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 7px;
     }
 
     .style-option.span-full {
       grid-column: 1 / -1;
     }
 
-    /* Selected option uses subtle border + checkmark badge, NOT stuck yellow fill */
     .style-option.active {
-      border-color: rgba(255, 255, 255, 0.45);
+      border-color: rgba(255, 255, 255, 0.55);
       background: #171f30;
       color: #ffffff;
     }
@@ -1177,14 +1380,15 @@
     }
 
     .style-option.focused {
-      background: linear-gradient(135deg, #f8c654, #e49c1a);
-      color: #141006;
-      border-color: #ffffff;
+      background: #111622;
+      color: #ffffff;
+      border: 2.5px solid #f5b942;
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.78);
       font-weight: 800;
     }
 
     .style-option.focused .opt-check {
-      color: #141006;
+      color: #f5b942;
     }
 
     /* Sources Manager Modal */
@@ -1266,9 +1470,10 @@
     }
 
     .src-ctrl-btn.focused {
-      background: linear-gradient(135deg, #f8c654, #e49c1a);
-      color: #141006;
-      border-color: #ffffff;
+      background: #192234;
+      color: #ffffff;
+      border: 2.5px solid #f5b942;
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.72);
     }
 
     .search-input {
@@ -1282,22 +1487,41 @@
       outline: none;
     }
 
-    .search-input.focused, .search-input:focus { border-color: var(--accent); }
+    .search-input.focused, .search-input:focus {
+      border: 2.5px solid #f5b942;
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.45);
+    }
 
     .story-grid {
       display: grid;
-      grid-template-columns: 150px 1fr;
-      gap: 15px;
+      grid-template-columns: 165px 1fr;
+      gap: 18px;
       align-items: start;
     }
 
     .story-poster {
-      width: 150px;
-      height: 215px;
+      width: 165px;
+      height: 235px;
       border-radius: 8px;
       object-fit: contain;
       background: #05070c;
       border: 1px solid var(--border-subtle);
+    }
+
+    .story-zoom-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .story-text-body {
+      font-size: var(--story-font-size, 18px);
+      line-height: 1.78;
+      color: #f1f5f9;
+      max-height: 48vh;
+      overflow-y: auto;
+      padding-inline-end: 6px;
     }
 
     @media (max-width: 600px) {
@@ -1311,28 +1535,29 @@
       }
     }
 
-    /* Unified 4-Tab Settings Modal */
+    /* Unified 4-Tab Settings Modal (Larger comfortable TV typography) */
     .settings-modal-card {
-      width: min(760px, 95vw);
-      max-height: 90vh;
-      gap: 11px;
+      width: min(840px, 96vw);
+      max-height: 92vh;
+      gap: 13px;
+      padding: 20px 24px;
     }
 
     .settings-tabs {
       display: flex;
-      gap: 7px;
+      gap: 9px;
       flex-wrap: wrap;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-      padding-bottom: 9px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      padding-bottom: 11px;
     }
 
     .settings-tab-btn {
-      padding: 8px 14px;
-      border-radius: 8px;
+      padding: 10px 17px;
+      border-radius: 9px;
       background: #131a28;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      color: #d3deec;
-      font-size: calc(12.5px * var(--ui-scale));
+      border: 1.5px solid rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      font-size: calc(14.5px * var(--ui-scale));
       font-weight: 800;
       cursor: pointer;
     }
@@ -1344,39 +1569,40 @@
     }
 
     .settings-tab-btn.focused {
-      background: linear-gradient(135deg, #f8c654, #e49c1a);
-      color: #141006;
-      border-color: #ffffff;
+      background: #131a28;
+      color: #ffffff;
+      border: 2.5px solid #f5b942;
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.78);
     }
 
     .settings-body {
       overflow-y: auto;
-      max-height: 60vh;
+      max-height: 64vh;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      padding-inline-end: 4px;
+      gap: 16px;
+      padding-inline-end: 6px;
     }
 
     .settings-body::-webkit-scrollbar { width: 4px; }
     .settings-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.25); border-radius: 4px; }
 
     .settings-section-lbl {
-      font-size: calc(12.5px * var(--ui-scale));
+      font-size: calc(14.5px * var(--ui-scale));
       font-weight: 800;
       color: var(--accent);
-      margin-bottom: 5px;
+      margin-bottom: 8px;
     }
 
     .settings-chip-grid {
       display: flex;
       flex-wrap: wrap;
-      gap: 7px;
+      gap: 9px;
     }
 
     .swatch-dot {
-      width: 12px;
-      height: 12px;
+      width: 13px;
+      height: 13px;
       border-radius: 50%;
       border: 1px solid rgba(255, 255, 255, 0.6);
       display: inline-block;
@@ -1391,7 +1617,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 64px;
+      min-height: 70px;
       text-align: center;
     }
 
@@ -1405,12 +1631,12 @@
 
     .provider-card {
       background: #101622;
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 10px;
-      padding: 10px 12px;
+      padding: 12px 14px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 9px;
     }
 
     .provider-head {
@@ -1418,36 +1644,63 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .prov-status-badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .prov-status-badge.connected {
+      background: rgba(34, 197, 94, 0.16);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.52);
+    }
+
+    .prov-status-badge.disconnected {
+      background: rgba(248, 113, 113, 0.14);
+      color: #fca5a5;
+      border: 1px solid rgba(248, 113, 113, 0.45);
     }
 
     .provider-fields {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 6px;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 8px;
     }
 
     .provider-input {
       width: 100%;
-      padding: 6px 9px;
-      border-radius: 6px;
+      padding: 9px 11px;
+      border-radius: 7px;
       background: #070a10;
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
       color: #ffffff;
-      font-size: 12px;
+      font-size: calc(13.5px * var(--ui-scale));
     }
 
     .provider-input.focused, .provider-input:focus {
-      border-color: var(--accent);
+      border: 2.5px solid #f5b942;
+      box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.45);
+    }
+
+    .sub-range-slider.focused {
+      outline: 2.5px solid #f5b942;
+      outline-offset: 4px;
+      border-radius: 8px;
     }
 
     .ai-notice-note {
-      font-size: 11.5px;
+      font-size: 12.5px;
       color: #f8c654;
       background: rgba(245, 185, 66, 0.10);
       border: 1px solid rgba(245, 185, 66, 0.28);
       border-radius: 7px;
-      padding: 6px 10px;
-      line-height: 1.45;
+      padding: 7px 11px;
+      line-height: 1.5;
     }
 
     .src-logo-wrap {
@@ -1569,11 +1822,12 @@
       </div>
     </div>
 
-    <!-- Main Workspace (Supports Vertical, Horizontal, and Phone Layouts) -->
+    <!-- Main Workspace (Supports Vertical, Horizontal, TV Grid, and Phone Layouts) -->
     <div class="workspace">
       <div class="list-panel" id="rightPanel"></div>
       <div class="preview-panel" id="leftPanel"></div>
       <div class="horizontal-stage" id="horizontalStage"></div>
+      <div class="grid-stage" id="gridStage"></div>
       <div class="phone-stage" id="phoneStage"></div>
     </div>
 
@@ -1653,6 +1907,7 @@
   <!-- Hidden static data-lang-opt markers for structural quick-access fallback & tests -->
   <div style="display:none" aria-hidden="true">
     <span data-style-opt="layout:phone"></span>
+    <span data-style-opt="layout:grid"></span>
     <span data-lang-opt="ar"></span>
     <span data-lang-opt="fr"></span>
     <span data-lang-opt="en"></span>
@@ -1660,13 +1915,21 @@
 
   <!-- Full Story & Details Modal (Long-Press OK) -->
   <div class="modal-overlay" id="storyOverlay">
-    <div class="modal-card" style="width:min(680px, 94vw);">
-      <div class="modal-title" id="storyModalTitle">تفاصيل</div>
+    <div class="modal-card" style="width:min(760px, 95vw);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div class="modal-title" id="storyModalTitle">تفاصيل</div>
+        <div class="story-zoom-bar" id="storyZoomBar">
+          <button class="modal-btn" data-story-btn="fontDec" id="btnStoryFontDec">A-</button>
+          <span class="sub-range-val" id="storyFontVal">18px</span>
+          <button class="modal-btn" data-story-btn="fontInc" id="btnStoryFontInc">A+</button>
+          <button class="modal-btn" data-story-btn="fontReset" id="btnStoryFontReset">افتراضي</button>
+        </div>
+      </div>
       <div class="story-grid">
         <img class="story-poster" id="storyModalPoster" alt="" />
         <div style="display:flex;flex-direction:column;gap:8px;min-width:0;">
           <div class="item-year-badge" id="storyModalMeta"></div>
-          <div class="modal-body" id="storyModalText" style="max-height:44vh;"></div>
+          <div class="story-text-body" id="storyModalText"></div>
         </div>
       </div>
       <div class="modal-actions" id="storyModalActions">
@@ -2266,6 +2529,8 @@
       const SUB_STYLE_STORAGE_KEY = "oemixy_sub_style_v1";
       const SUB_CREDS_STORAGE_KEY = "oemixy_sub_creds_v1";
       const SOURCE_PREFS_KEY = "oemixy_source_prefs_v1";
+      const UI_3D_STORAGE_KEY = "oemixy_ui_3d_v1";
+      const STORY_FONT_SIZE_KEY = "oemixy_story_font_size_v1";
 
       const DEFAULT_SUB_STYLE = {
         enabled: false,
@@ -2276,6 +2541,7 @@
         contourEnabled: true,
         contourColor: "#000000",
         contourWidthDp: 2.5,
+        contourPercent: 36,
         bgEnabled: false,
         bgOpacity: 80,
         verticalPos: 8,
@@ -2332,7 +2598,11 @@
           optEmerald: "زمردي",
           optVertical: "تصميم عمودي",
           optHorizontal: "تصميم أفقي",
+          optGrid: "شبكة التلفاز • TV Grid",
           optPhone: "تصميم الهاتف",
+          ui3dLabel: "العمق ثلاثي الأبعاد (3D) للواجهة (اختياري):",
+          ui3dOn: "مفعّل (3D)",
+          ui3dOff: "معطّل (2D مسطّح)",
           qAuto: "Auto (تلقائي)",
           q4k: "4K",
           qFhd: "Full HD",
@@ -2348,13 +2618,13 @@
           playerAsk: "السؤال عند كل تشغيل",
           subLangLabel: "لغة الترجمة المفضلة (SRT):",
           subFontLabel: "خط الترجمة (5 خطوط تدعم العربية):",
-          subSizeLabel: "حجم خط الترجمة:",
-          subColorLabel: "لون خط الترجمة:",
+          subSizeLabel: "حجم خط الترجمة (16sp - 64sp):",
+          subColorLabel: "لون خط الترجمة (ألوان مريحة للعين):",
           subContourLabel: "الخطوط العريضة (Contour):",
           subContourOn: "مفعّل",
           subContourOff: "معطّل",
           subContourColorLabel: "لون الخطوط العريضة:",
-          subContourSizeLabel: "سمك الخطوط العريضة:",
+          subContourSizeLabel: "سمك الخطوط العريضة (1% - 100%):",
           subBgLabel: "خلفية الترجمة:",
           subEnabledLabel: "حالة الترجمة في القارئ:",
           subStateOn: "مفعّلة ✓",
@@ -2367,6 +2637,11 @@
           subPreviewLabel: "معاينة حية للترجمة:",
           subPreviewSample: "مرحباً بكم في OEMixy • Subtitle Preview 1080p",
           subProvidersLabel: "مصادر الترجمة وبيانات الدخول / API:",
+          provConnected: "متصل ✓",
+          provDisconnected: "غير متصل",
+          provConfirmBtn: "تأكيد وحفظ بيانات الترجمة ✓",
+          provSavedToast: "تم تأكيد وحفظ بيانات مصادر الترجمة ✓",
+          storyDefaultBtn: "افتراضي",
           userPlaceholder: "اسم المستخدم (اختياري)",
           passPlaceholder: "كلمة السر (اختياري)",
           apiPlaceholder: "مفتاح API Key (اختياري)",
@@ -2459,7 +2734,12 @@
           themeSavedToast: "تم تحديث لون الواجهة",
           layoutVerticalToast: "تم تفعيل التصميم العمودي",
           layoutHorizontalToast: "تم تفعيل التصميم الأفقي",
+          layoutGridToast: "تم تفعيل شبكة التلفاز (TV Grid)",
           layoutPhoneToast: "تم تفعيل تصميم الهاتف",
+          ui3dOnToast: "تم تفعيل الوضع ثلاثي الأبعاد (3D)",
+          ui3dOffToast: "تم العودة إلى الوضع المسطّح (2D)",
+          searchResultUnit: "نتيجة",
+          searchPartialFail: "تعذّر الرد من بعض المصادر:",
           sortedAZToast: "تم ترتيب المصادر من A إلى Z",
           enabledAllToast: "تم تفعيل جميع المصادر",
           cantDisableLast: "يجب إبقاء مصدر واحد مفعّل على الأقل",
@@ -2500,7 +2780,11 @@
           optEmerald: "Émeraude",
           optVertical: "Mode Vertical",
           optHorizontal: "Mode Horizontal",
+          optGrid: "Grille TV • TV Grid",
           optPhone: "Mode Téléphone",
+          ui3dLabel: "Effet de profondeur 3D (optionnel) :",
+          ui3dOn: "Activé (3D)",
+          ui3dOff: "Désactivé (2D plat)",
           qAuto: "Auto",
           q4k: "4K",
           qFhd: "Full HD",
@@ -2516,13 +2800,13 @@
           playerAsk: "Demander à chaque fois",
           subLangLabel: "Langue des sous-titres (SRT) :",
           subFontLabel: "Police (5 polices compatibles arabe) :",
-          subSizeLabel: "Taille des sous-titres :",
-          subColorLabel: "Couleur du texte :",
+          subSizeLabel: "Taille des sous-titres (16sp - 64sp) :",
+          subColorLabel: "Couleur du texte (douce pour les yeux) :",
           subContourLabel: "Contour :",
           subContourOn: "Activé",
           subContourOff: "Désactivé",
           subContourColorLabel: "Couleur du contour :",
-          subContourSizeLabel: "Épaisseur du contour :",
+          subContourSizeLabel: "Épaisseur du contour (1% - 100%) :",
           subBgLabel: "Fond des sous-titres :",
           subEnabledLabel: "État des sous-titres :",
           subStateOn: "Activés ✓",
@@ -2535,6 +2819,11 @@
           subPreviewLabel: "Aperçu en direct :",
           subPreviewSample: "Bienvenue sur OEMixy • Aperçu des sous-titres",
           subProvidersLabel: "Sources SRT & Identifiants / API :",
+          provConnected: "Connecté ✓",
+          provDisconnected: "Déconnecté",
+          provConfirmBtn: "Confirmer et enregistrer les sous-titres ✓",
+          provSavedToast: "Identifiants sous-titres enregistrés ✓",
+          storyDefaultBtn: "Défaut",
           userPlaceholder: "Nom d'utilisateur (optionnel)",
           passPlaceholder: "Mot de passe (optionnel)",
           apiPlaceholder: "Clé API (optionnel)",
@@ -2627,7 +2916,12 @@
           themeSavedToast: "Thème appliqué",
           layoutVerticalToast: "Mode vertical activé",
           layoutHorizontalToast: "Mode horizontal activé",
+          layoutGridToast: "Mode Grille TV activé",
           layoutPhoneToast: "Mode téléphone activé",
+          ui3dOnToast: "Mode 3D activé",
+          ui3dOffToast: "Mode 2D plat activé",
+          searchResultUnit: "résultats",
+          searchPartialFail: "Certaines sources n'ont pas répondu :",
           sortedAZToast: "Sources triées de A à Z",
           enabledAllToast: "Toutes les sources activées",
           cantDisableLast: "Gardez au moins une source activée",
@@ -2668,7 +2962,11 @@
           optEmerald: "Emerald",
           optVertical: "Vertical Layout",
           optHorizontal: "Horizontal Layout",
+          optGrid: "TV Grid",
           optPhone: "Phone Layout",
+          ui3dLabel: "Optional 3D UI Depth Mode:",
+          ui3dOn: "Enabled (3D)",
+          ui3dOff: "Disabled (Flat 2D)",
           qAuto: "Auto",
           q4k: "4K",
           qFhd: "Full HD",
@@ -2684,13 +2982,13 @@
           playerAsk: "Ask Every Time",
           subLangLabel: "Preferred Subtitle Language (SRT):",
           subFontLabel: "Subtitle Font (5 Arabic-ready fonts):",
-          subSizeLabel: "Subtitle Font Size:",
-          subColorLabel: "Subtitle Text Color:",
+          subSizeLabel: "Subtitle Font Size (16sp - 64sp):",
+          subColorLabel: "Subtitle Text Color (Eye-Friendly):",
           subContourLabel: "Text Contour / Outline:",
           subContourOn: "Enabled",
           subContourOff: "Disabled",
           subContourColorLabel: "Contour Color:",
-          subContourSizeLabel: "Contour Thickness:",
+          subContourSizeLabel: "Contour Thickness (1% - 100%):",
           subBgLabel: "Subtitle Background:",
           subEnabledLabel: "Subtitles Master Toggle:",
           subStateOn: "Enabled ✓",
@@ -2703,6 +3001,11 @@
           subPreviewLabel: "Live Subtitle Preview:",
           subPreviewSample: "Welcome to OEMixy • Live Subtitle Preview",
           subProvidersLabel: "SRT Providers & Optional Credentials / API Key:",
+          provConnected: "Connected ✓",
+          provDisconnected: "Disconnected",
+          provConfirmBtn: "Confirm & Save Subtitle Providers ✓",
+          provSavedToast: "Subtitle provider credentials saved ✓",
+          storyDefaultBtn: "Default",
           userPlaceholder: "Username (optional)",
           passPlaceholder: "Password (optional)",
           apiPlaceholder: "API Key (optional)",
@@ -2795,7 +3098,12 @@
           themeSavedToast: "Theme updated",
           layoutVerticalToast: "Vertical layout enabled",
           layoutHorizontalToast: "Horizontal layout enabled",
+          layoutGridToast: "TV Grid layout enabled",
           layoutPhoneToast: "Phone layout enabled",
+          ui3dOnToast: "3D UI depth mode enabled",
+          ui3dOffToast: "Flat 2D UI mode enabled",
+          searchResultUnit: "results",
+          searchPartialFail: "Some sources timed out:",
           sortedAZToast: "Sources sorted A to Z",
           enabledAllToast: "All sources enabled",
           cantDisableLast: "Keep at least one source enabled",
@@ -2834,7 +3142,9 @@
         layout: safeGetStorage(LAYOUT_STORAGE_KEY, "vertical"),
         lang: safeGetStorage(LANG_STORAGE_KEY, "ar"),
         uiQuality: safeGetStorage(UI_QUALITY_STORAGE_KEY, "auto"),
+        ui3d: safeGetStorage(UI_3D_STORAGE_KEY, "off") === "on",
         uiFontScale: safeGetStorage(FONT_SCALE_STORAGE_KEY, "md"),
+        storyFontSize: Math.min(28, Math.max(13, parseInt(safeGetStorage(STORY_FONT_SIZE_KEY, "18"), 10) || 18)),
         playerMode: safeGetStorage(PLAYER_MODE_STORAGE_KEY, "internal"),
         subStyle: loadJsonPref(SUB_STYLE_STORAGE_KEY, DEFAULT_SUB_STYLE),
         subCreds: loadJsonPref(SUB_CREDS_STORAGE_KEY, DEFAULT_SUB_CREDS),
@@ -2843,6 +3153,7 @@
         updateRemoteVersion: 0,
         updateModalMode: "available", // "available" | "uptodate"
         activeModal: null, // null | "story" | "confirm" | "search" | "sources" | "sourceConfig" | "settings" | "update" | "exit"
+        savedFocus: null,
         searchScope: "all", // "all" | "site"
         modalBtnIndex: -1,
         srcMgrRowIndex: 0,
@@ -2953,6 +3264,9 @@
         if (idx >= 0) {
           favs.splice(idx, 1);
           saveFavorites(favs);
+          if (state.screen === "favorites") {
+            state.index = Math.min(state.index, Math.max(0, favs.length - 1));
+          }
           showToast(t("removedFav"));
           return false;
         } else {
@@ -2988,12 +3302,13 @@
       }
 
       function applyLayout(mode, notifyAndroid = true) {
-        const clean = mode === "horizontal" ? "horizontal" : (mode === "phone" ? "phone" : "vertical");
+        const clean = ["horizontal", "phone", "grid", "vertical"].includes(mode) ? mode : "vertical";
         const changed = state.layout !== clean;
         state.layout = clean;
         localStorage.setItem(LAYOUT_STORAGE_KEY, clean);
         document.body.classList.toggle("layout-horizontal", clean === "horizontal");
         document.body.classList.toggle("layout-phone", clean === "phone");
+        document.body.classList.toggle("layout-grid", clean === "grid");
         if (notifyAndroid && window.AndroidBridge && typeof window.AndroidBridge.setLayoutMode === "function") {
           window.AndroidBridge.setLayoutMode(clean);
         }
@@ -3008,6 +3323,25 @@
         if (notifyAndroid && window.AndroidBridge && typeof window.AndroidBridge.setUiQuality === "function") {
           window.AndroidBridge.setUiQuality(clean);
         }
+      }
+
+      function applyUi3d(enabled, notifyAndroid = true) {
+        const on = Boolean(enabled);
+        state.ui3d = on;
+        localStorage.setItem(UI_3D_STORAGE_KEY, on ? "on" : "off");
+        document.body.classList.toggle("ui-3d", on);
+        if (notifyAndroid && window.AndroidBridge && typeof window.AndroidBridge.setUi3dMode === "function") {
+          window.AndroidBridge.setUi3dMode(on);
+        }
+      }
+
+      function applyStoryFontSize(sz) {
+        const clean = Math.min(28, Math.max(13, parseInt(sz, 10) || 18));
+        state.storyFontSize = clean;
+        localStorage.setItem(STORY_FONT_SIZE_KEY, String(clean));
+        document.documentElement.style.setProperty("--story-font-size", `${clean}px`);
+        const lbl = document.getElementById("storyFontVal");
+        if (lbl) lbl.textContent = `${clean}px`;
       }
 
       function applyFontScale(scale, notifyAndroid = true) {
@@ -3095,6 +3429,7 @@
         setTxt("tabBtnLanguage", t("tabLanguage"));
 
         setTxt("btnStoryClose", t("close"));
+        setTxt("btnStoryFontReset", t("storyDefaultBtn"));
         setTxt("confirmModalTitle", t("confirmTitle"));
         setTxt("btnConfirmOk", t("playNow"));
         setTxt("btnConfirmExt", t("externalPlayer"));
@@ -3413,6 +3748,16 @@
             }
           }
           renderHorizontalHeroOnly(list);
+        } else if (state.layout === "grid") {
+          const grid = document.getElementById("tvGridCards");
+          if (grid) {
+            Array.from(grid.children).forEach((el, idx) => {
+              el.classList.toggle("focused", state.focusZone === "list" && idx === state.index);
+            });
+            if (state.focusZone === "list" && grid.children[state.index]) {
+              grid.children[state.index].scrollIntoView({ block: "nearest", inline: "nearest" });
+            }
+          }
         } else if (state.layout === "vertical") {
           const rightPanel = document.getElementById("rightPanel");
           if (rightPanel) {
@@ -3424,6 +3769,117 @@
             }
           }
           renderVerticalPreviewOnly(list);
+        }
+      }
+
+      function renderGrid(list) {
+        const stage = document.getElementById("gridStage");
+        if (!stage) return;
+        const headingMap = {
+          sources: t("availableSources"),
+          sections: state.source?.name || t("sectionsHeading"),
+          items: state.section?.title || t("itemsHeading"),
+          favorites: `${t("favorites")} ★`,
+          episodes: state.item?.title || t("episodesHeading"),
+          servers: t("serversHeading")
+        };
+        const isCompact = state.screen === "sections" || state.screen === "episodes" || state.screen === "servers";
+        stage.innerHTML = `
+          <div class="grid-stage-head">
+            <div class="grid-stage-title">${escapeHtml(headingMap[state.screen] || "")} (${list.length})</div>
+            <div style="font-size:12px;color:var(--accent);font-weight:700;">${state.screen === "servers" ? escapeHtml(t("serverActionsBar")) : escapeHtml(t("itemActionsBar"))}</div>
+          </div>
+          <div class="grid-stage-scroll">
+            <div class="tv-grid-cards${isCompact ? " compact-tiles" : ""}" id="tvGridCards"></div>
+          </div>
+        `;
+        const container = document.getElementById("tvGridCards");
+        if (!list.length) {
+          const emptyTxt = state.screen === "sources"
+            ? t("noEnabledSources")
+            : (state.screen === "favorites" ? t("favEmptyDesc") : t("noItemsDesc"));
+          container.innerHTML = `<div class="empty-msg" style="grid-column:1 / -1;">${emptyTxt}</div>`;
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        list.forEach((entry, idx) => {
+          const isFocused = state.focusZone === "list" && idx === state.index;
+          const card = document.createElement("div");
+          card.className = "grid-card" + (isFocused ? " focused" : "");
+          if (state.screen === "sources") {
+            card.innerHTML = `
+              <div class="grid-card-poster square-tile">
+                <div style="width:68px;height:68px;">${renderSourceLogoHtml(entry)}</div>
+              </div>
+              <div class="grid-card-title">${escapeHtml(entry.name)}</div>
+              <div class="grid-card-foot">
+                <span class="h-card-sub" style="direction:ltr;">${escapeHtml(getSourceHostname(entry))}</span>
+              </div>
+            `;
+          } else if (state.screen === "sections") {
+            card.innerHTML = `
+              <div style="font-size:24px;">${getSectionIcon(entry.title)}</div>
+              <div class="grid-card-title">${escapeHtml(entry.title)}</div>
+              <div class="grid-card-foot">
+                <span class="h-card-sub">${entry.isSiteSearch ? t("siteSearchShort") : t("browseSectionShort")}</span>
+              </div>
+            `;
+          } else if (state.screen === "items" || state.screen === "favorites") {
+            if (entry.isSiteSearch || entry.isNextPage) {
+              card.innerHTML = `
+                <div class="grid-card-poster"><span style="font-size:36px;">${entry.isSiteSearch ? "🔍" : "➕"}</span></div>
+                <div class="grid-card-title">${escapeHtml(entry.title)}</div>
+                <div class="grid-card-foot"><span class="h-card-sub">${entry.isSiteSearch ? t("siteSearchShort") : t("nextWord")}</span></div>
+              `;
+            } else {
+              const favActive = isFavorite(entry);
+              card.innerHTML = `
+                <div class="grid-card-poster">${entry.poster ? `<img src="${escapeHtml(entry.poster)}" alt="" />` : `<span style="font-size:30px;">🎬</span>`}</div>
+                <div class="grid-card-title">${escapeHtml(entry.title)}</div>
+                <div class="grid-card-foot">
+                  <span class="h-card-sub">${escapeHtml(entry.year || entry.quality || "")}</span>
+                  <button class="grid-fav-btn${favActive ? " fav-active" : ""}" data-g-fav="${idx}">★</button>
+                </div>
+              `;
+            }
+          } else if (state.screen === "episodes") {
+            card.innerHTML = `
+              <div style="font-size:22px;">📺</div>
+              <div class="grid-card-title">${escapeHtml(entry.title)}</div>
+              <div class="grid-card-foot"><span class="h-card-sub">${t("viewServersShort")}</span></div>
+            `;
+          } else if (state.screen === "servers") {
+            card.innerHTML = `
+              <div style="font-size:20px;">${entry.isDownload ? "⬇️" : "▶️"}</div>
+              <div class="grid-card-title">${idx + 1}. ${escapeHtml(entry.server)}</div>
+              <div class="grid-card-foot">
+                <span class="h-card-sub">${escapeHtml(entry.quality || "HD")}</span>
+                <button class="grid-fav-btn" data-g-ext="${idx}">${escapeHtml(t("externalBadge"))}</button>
+              </div>
+            `;
+          }
+          card.onclick = (e) => {
+            if (e.target?.closest?.("[data-g-fav]")) {
+              e.stopPropagation();
+              state.index = idx;
+              toggleFavorite(entry);
+              render();
+              return;
+            }
+            if (e.target?.closest?.("[data-g-ext]") && state.screen === "servers") {
+              e.stopPropagation();
+              launchExternalPlayer(entry);
+              return;
+            }
+            state.focusZone = "list";
+            state.index = idx;
+            selectCurrent();
+          };
+          frag.appendChild(card);
+        });
+        container.appendChild(frag);
+        if (state.focusZone === "list" && container.children[state.index]) {
+          container.children[state.index].scrollIntoView({ block: "nearest", inline: "nearest" });
         }
       }
 
@@ -3446,6 +3902,10 @@
 
         if (state.layout === "horizontal") {
           renderHorizontal(list);
+          return;
+        }
+        if (state.layout === "grid") {
+          renderGrid(list);
           return;
         }
         if (state.layout === "phone") {
@@ -4298,6 +4758,7 @@
       }
 
       function openSourcesModal() {
+        savePreModalFocus();
         state.activeModal = "sources";
         state.modalBtnIndex = -1;
         state.srcMgrRowIndex = 0;
@@ -4346,6 +4807,30 @@
         `;
       }
 
+      function contourPercentToDp(pct) {
+        const clean = Math.min(100, Math.max(1, Number(pct) || 36));
+        return Number((0.5 + ((clean - 1) / 99) * 5.5).toFixed(2));
+      }
+
+      function contourDpToPercent(dp) {
+        const clean = Math.min(6.0, Math.max(0.5, Number(dp) || 2.5));
+        return Math.min(100, Math.max(1, Math.round(1 + ((clean - 0.5) / 5.5) * 99)));
+      }
+
+      function isSubProviderConnected(provKey, cred) {
+        if (!cred || !cred.enabled) return false;
+        if (provKey === "opensubtitles") {
+          const hasApi = Boolean((cred.apiKey || "").trim());
+          const hasUser = Boolean((cred.username || "").trim());
+          const hasPass = Boolean((cred.password || "").trim());
+          return hasApi && (!hasUser || hasPass);
+        }
+        if (provKey === "subdl") {
+          return Boolean((cred.apiKey || "").trim());
+        }
+        return true;
+      }
+
       function renderSettingsModalContent() {
         document.querySelectorAll("[data-settings-tab]").forEach((tb) => {
           tb.classList.toggle("active", tb.getAttribute("data-settings-tab") === state.settingsTab);
@@ -4355,7 +4840,7 @@
         if (!body) return;
 
         const chipBtn = (optKey, label, active, swatch = "") => `
-          <button class="style-option${active ? " active" : ""}" style="padding:8px 12px;font-size:12.5px;" data-cfg-opt="${optKey}">
+          <button class="style-option${active ? " active" : ""}" style="padding:9px 14px;" data-cfg-opt="${optKey}">
             <span class="opt-check">✓</span>
             ${swatch ? `<span class="swatch-dot" style="background:${swatch};"></span>` : ""}
             <span>${escapeHtml(label)}</span>
@@ -4375,6 +4860,7 @@
           const layouts = [
             ["vertical", t("optVertical")],
             ["horizontal", t("optHorizontal")],
+            ["grid", t("optGrid")],
             ["phone", t("optPhone")]
           ];
           const qualities = [
@@ -4405,6 +4891,13 @@
               <div class="settings-chip-grid">${qualities.map(([k, lbl]) => chipBtn(`quality:${k}`, lbl, state.uiQuality === k)).join("")}</div>
             </div>
             <div>
+              <div class="settings-section-lbl">${escapeHtml(t("ui3dLabel"))}</div>
+              <div class="settings-chip-grid">
+                ${chipBtn("ui3d:off", t("ui3dOff"), !state.ui3d)}
+                ${chipBtn("ui3d:on", t("ui3dOn"), Boolean(state.ui3d))}
+              </div>
+            </div>
+            <div>
               <div class="settings-section-lbl">${escapeHtml(t("uiFontSizeLabel"))}</div>
               <div class="settings-chip-grid">${fontScales.map(([k, lbl]) => chipBtn(`fontScale:${k}`, lbl, state.uiFontScale === k)).join("")}</div>
             </div>
@@ -4426,13 +4919,18 @@
         } else if (state.settingsTab === "subtitles") {
           const st = state.subStyle;
           const langs = [["ar", "العربية (AR)"], ["fr", "Français (FR)"], ["en", "English (EN)"]];
-          const sizes = [16, 20, 22, 26, 30, 34];
+          const sizes = [16, 22, 28, 36, 48, 64];
+          const curSize = Math.min(64, Math.max(16, Math.round(Number(st.sizeSp) || 22)));
+          const cPct = st.contourPercent ? Math.min(100, Math.max(1, Number(st.contourPercent))) : contourDpToPercent(st.contourWidthDp);
           const colors = [
             ["#FFFFFF", "أبيض / White", "#FFFFFF"],
+            ["#FFF6D6", "كريمي / Cream", "#FFF6D6"],
             ["#F5B942", "ذهبي / Gold", "#F5B942"],
-            ["#00E5FF", "سماوي / Cyan", "#00E5FF"],
-            ["#A3E635", "أخضر / Lime", "#A3E635"],
-            ["#FF6B8B", "وردي / Pink", "#FF6B8B"]
+            ["#90E0EF", "سماوي هادئ / Calm Sky", "#90E0EF"],
+            ["#A8E6CF", "نعناعي / Soft Mint", "#A8E6CF"],
+            ["#D8B4FE", "لافندر / Lavender", "#D8B4FE"],
+            ["#FFD166", "أصفر دافئ / Warm Amber", "#FFD166"],
+            ["#FDA4AF", "وردي ناعم / Soft Rose", "#FDA4AF"]
           ];
           const cColors = [
             ["#000000", "أسود / Black", "#000000"],
@@ -4441,10 +4939,10 @@
             ["#F5B942", "ذهبي / Gold", "#F5B942"],
             ["#FFFFFF", "أبيض / White", "#FFFFFF"]
           ];
-          const cSizes = [[1.5, "1.5dp"], [2.5, "2.5dp"], [4.0, "4.0dp"], [5.5, "5.5dp"]];
+          const cPresets = [1, 25, 50, 75, 100];
           const providers = [
-            { key: "subdl", name: "SubDL", needApi: true, needUser: false },
             { key: "opensubtitles", name: "OpenSubtitles.org", needApi: true, needUser: true },
+            { key: "subdl", name: "SubDL", needApi: true, needUser: false },
             { key: "podnapisi", name: "Podnapisi", needApi: false, needUser: false },
             { key: "subscene", name: "Subscene", needApi: false, needUser: false },
             { key: "ai", name: "ترجمة الذكاء الاصطناعي (AI)", needApi: false, needUser: false, isAi: true }
@@ -4476,18 +4974,28 @@
             </div>
             <div>
               <div class="settings-section-lbl">${escapeHtml(t("subSizeLabel"))}</div>
-              <div class="settings-chip-grid">${sizes.map((sz) => chipBtn(`subSize:${sz}`, `${sz} sp`, Number(st.sizeSp) === sz)).join("")}</div>
+              <div class="sub-range-row">
+                <input type="range" class="sub-range-slider" id="subSizeSlider" min="16" max="64" value="${curSize}" />
+                <span class="sub-range-val" id="subSizeVal">${curSize}sp</span>
+              </div>
+              <div class="settings-chip-grid">${sizes.map((sz) => chipBtn(`subSize:${sz}`, `${sz} sp`, curSize === sz)).join("")}</div>
             </div>
             <div>
               <div class="settings-section-lbl">${escapeHtml(t("subColorLabel"))}</div>
               <div class="settings-chip-grid">${colors.map(([hex, lbl, sw]) => chipBtn(`subColor:${hex}`, lbl, st.textColor.toUpperCase() === hex, sw)).join("")}</div>
             </div>
             <div>
-              <div class="settings-section-lbl">${escapeHtml(t("subContourLabel"))}</div>
-              <div class="settings-chip-grid">
+              <div class="settings-section-lbl">${escapeHtml(t("subContourSizeLabel"))}</div>
+              <div class="settings-chip-grid" style="margin-bottom:8px;">
                 ${chipBtn("subContour:on", t("subContourOn"), Boolean(st.contourEnabled))}
                 ${chipBtn("subContour:off", t("subContourOff"), !st.contourEnabled)}
-                ${cSizes.map(([w, lbl]) => chipBtn(`subContourW:${w}`, lbl, Boolean(st.contourEnabled) && Math.abs(Number(st.contourWidthDp) - w) < 0.3)).join("")}
+              </div>
+              <div class="sub-range-row">
+                <input type="range" class="sub-range-slider" id="subContourSlider" min="1" max="100" value="${cPct}" />
+                <span class="sub-range-val" id="subContourVal">${cPct}%</span>
+              </div>
+              <div class="settings-chip-grid">
+                ${cPresets.map((pct) => chipBtn(`subContourPct:${pct}`, `${pct}%`, Boolean(st.contourEnabled) && Math.abs(cPct - pct) <= 2)).join("")}
               </div>
             </div>
             <div>
@@ -4527,14 +5035,18 @@
             </div>
             <div>
               <div class="settings-section-lbl">${escapeHtml(t("subProvidersLabel"))}</div>
-              <div style="display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;flex-direction:column;gap:10px;">
                 ${providers.map((p) => {
                   const cred = state.subCreds[p.key] || { enabled: true, username: "", password: "", apiKey: "" };
+                  const conn = isSubProviderConnected(p.key, cred);
                   return `
                     <div class="provider-card">
                       <div class="provider-head">
-                        <span style="font-size:13px;font-weight:800;">${escapeHtml(p.name)}</span>
-                        <button class="src-ctrl-btn ${cred.enabled ? "on" : "off"}" data-cfg-opt="provToggle:${p.key}">${cred.enabled ? t("enabled") : t("disabled")}</button>
+                        <span style="font-size:14px;font-weight:800;">${escapeHtml(p.name)}</span>
+                        <div style="display:flex;align-items:center;gap:8px;">
+                          <span class="prov-status-badge ${conn ? "connected" : "disconnected"}" data-prov-status="${p.key}">${escapeHtml(conn ? t("provConnected") : t("provDisconnected"))}</span>
+                          <button class="src-ctrl-btn ${cred.enabled ? "on" : "off"}" data-cfg-opt="provToggle:${p.key}">${cred.enabled ? t("enabled") : t("disabled")}</button>
+                        </div>
                       </div>
                       ${p.isAi ? `<div class="ai-notice-note">${escapeHtml(t("aiFirebaseNotice"))}</div>` : ""}
                       ${(p.needUser || p.needApi) ? `
@@ -4547,6 +5059,9 @@
                     </div>
                   `;
                 }).join("")}
+                <button class="style-option span-full active" id="btnConfirmSubProviders" data-cfg-opt="confirmSubProviders" style="padding:11px 16px;font-weight:800;">
+                  ${escapeHtml(t("provConfirmBtn"))}
+                </button>
               </div>
             </div>
           `;
@@ -4574,9 +5089,45 @@
             const [provKey, field] = (inp.getAttribute("data-prov-field") || "").split(":");
             if (!provKey || !field) return;
             state.subCreds[provKey] = { ...(state.subCreds[provKey] || {}), [field]: inp.value };
+            const badge = body.querySelector(`[data-prov-status="${provKey}"]`);
+            if (badge) {
+              const conn = isSubProviderConnected(provKey, state.subCreds[provKey]);
+              badge.className = `prov-status-badge ${conn ? "connected" : "disconnected"}`;
+              badge.textContent = conn ? t("provConnected") : t("provDisconnected");
+            }
             persistSubCreds(true);
           };
         });
+
+        const sizeSlider = document.getElementById("subSizeSlider");
+        if (sizeSlider) {
+          sizeSlider.oninput = () => {
+            const val = Math.min(64, Math.max(16, Number(sizeSlider.value) || 22));
+            state.subStyle.sizeSp = val;
+            const badge = document.getElementById("subSizeVal");
+            if (badge) badge.textContent = `${val}sp`;
+            const prev = document.getElementById("subPreviewContainer");
+            if (prev) prev.innerHTML = buildSubPreviewHtml();
+            persistSubStyle(true);
+          };
+          sizeSlider.onchange = () => renderSettingsModalContent();
+        }
+
+        const contourSlider = document.getElementById("subContourSlider");
+        if (contourSlider) {
+          contourSlider.oninput = () => {
+            const pct = Math.min(100, Math.max(1, Number(contourSlider.value) || 36));
+            state.subStyle.contourEnabled = true;
+            state.subStyle.contourPercent = pct;
+            state.subStyle.contourWidthDp = contourPercentToDp(pct);
+            const badge = document.getElementById("subContourVal");
+            if (badge) badge.textContent = `${pct}%`;
+            const prev = document.getElementById("subPreviewContainer");
+            if (prev) prev.innerHTML = buildSubPreviewHtml();
+            persistSubStyle(true);
+          };
+          contourSlider.onchange = () => renderSettingsModalContent();
+        }
 
         const bgSlider = document.getElementById("subBgOpacitySlider");
         if (bgSlider) {
@@ -4610,6 +5161,13 @@
 
       function applyConfigOption(optStr) {
         if (!optStr) return;
+        if (optStr === "confirmSubProviders") {
+          persistSubCreds(true);
+          showToast(t("provSavedToast"));
+          renderSettingsModalContent();
+          updateModalFocus();
+          return;
+        }
         if (optStr === "subBgOpacityDec") {
           state.subStyle.bgEnabled = true;
           state.subStyle.bgMode = "black";
@@ -4652,9 +5210,16 @@
           showToast(t("themeSavedToast"));
         } else if (kind === "layout") {
           applyLayout(val, true);
-          showToast(val === "horizontal" ? t("layoutHorizontalToast") : (val === "phone" ? t("layoutPhoneToast") : t("layoutVerticalToast")));
+          const toastKey = val === "horizontal"
+            ? "layoutHorizontalToast"
+            : (val === "grid" ? "layoutGridToast" : (val === "phone" ? "layoutPhoneToast" : "layoutVerticalToast"));
+          showToast(t(toastKey));
         } else if (kind === "quality") {
           applyUiQuality(val, true);
+        } else if (kind === "ui3d") {
+          const on = val === "on";
+          applyUi3d(on, true);
+          showToast(on ? t("ui3dOnToast") : t("ui3dOffToast"));
         } else if (kind === "fontScale") {
           applyFontScale(val, true);
         } else if (kind === "player") {
@@ -4671,7 +5236,7 @@
           state.subStyle.fontId = val;
           persistSubStyle(true);
         } else if (kind === "subSize") {
-          state.subStyle.sizeSp = Number(val) || 22;
+          state.subStyle.sizeSp = Math.min(64, Math.max(16, Number(val) || 22));
           persistSubStyle(true);
         } else if (kind === "subColor") {
           state.subStyle.textColor = val;
@@ -4679,9 +5244,16 @@
         } else if (kind === "subContour") {
           state.subStyle.contourEnabled = (val === "on");
           persistSubStyle(true);
+        } else if (kind === "subContourPct") {
+          const pct = Math.min(100, Math.max(1, Number(val) || 36));
+          state.subStyle.contourEnabled = true;
+          state.subStyle.contourPercent = pct;
+          state.subStyle.contourWidthDp = contourPercentToDp(pct);
+          persistSubStyle(true);
         } else if (kind === "subContourW") {
           state.subStyle.contourEnabled = true;
           state.subStyle.contourWidthDp = Number(val) || 2.5;
+          state.subStyle.contourPercent = contourDpToPercent(state.subStyle.contourWidthDp);
           persistSubStyle(true);
         } else if (kind === "subContourColor") {
           state.subStyle.contourColor = val;
@@ -4712,7 +5284,18 @@
         updateModalFocus();
       }
 
+      function savePreModalFocus() {
+        if (!state.activeModal) {
+          state.savedFocus = {
+            focusZone: state.focusZone,
+            topIndex: state.topIndex,
+            index: state.index
+          };
+        }
+      }
+
       function openSettingsModal(initialTab = null) {
+        savePreModalFocus();
         if (initialTab) state.settingsTab = initialTab;
         state.activeModal = "settings";
         state.modalBtnIndex = -1;
@@ -4721,6 +5304,7 @@
       }
 
       function openConfirmModal(streamObj) {
+        savePreModalFocus();
         state.pendingPlayStream = streamObj;
         document.getElementById("confirmModalTitle").textContent = t("confirmTitle");
         document.getElementById("confirmModalBody").textContent =
@@ -4740,6 +5324,8 @@
         }
         if (!target || target.isNextPage || target.isSiteSearch) return false;
 
+        savePreModalFocus();
+        applyStoryFontSize(state.storyFontSize);
         document.getElementById("storyModalTitle").textContent = target.title || t("details");
         const posterImg = document.getElementById("storyModalPoster");
         posterImg.src = target.poster || state.item?.poster || "";
@@ -4755,7 +5341,7 @@
         favBtn.textContent = isFavorite(target) ? t("removeFav") : t("addFav");
 
         state.activeModal = "story";
-        state.modalBtnIndex = 1;
+        state.modalBtnIndex = document.querySelectorAll("#storyZoomBar button").length;
         document.getElementById("storyOverlay").classList.add("open");
         updateModalFocus();
 
@@ -4786,6 +5372,7 @@
       }
 
       function openSearchModal(scope = "all") {
+        savePreModalFocus();
         clearTopFocus();
         state.searchScope = scope;
         const title = scope === "site" && state.source
@@ -4807,6 +5394,37 @@
         setTimeout(() => input.focus(), 50);
       }
 
+      function normalizeSearchText(raw) {
+        return String(raw || "")
+          .replace(/[\u064B-\u065F\u0670]/g, "")
+          .replace(/[أإآٱ]/g, "ا")
+          .replace(/ى/g, "ي")
+          .replace(/ة/g, "ه")
+          .replace(/ؤ/g, "و")
+          .replace(/ئ/g, "ي")
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      function scoreSearchRelevance(item, normQuery, tokens) {
+        const titleNorm = normalizeSearchText(item?.title || "");
+        if (!titleNorm || !normQuery) return 0;
+        let score = 0;
+        if (titleNorm === normQuery) score += 120;
+        else if (titleNorm.startsWith(normQuery)) score += 85;
+        else if (titleNorm.includes(normQuery)) score += 60;
+        let matched = 0;
+        for (const tok of tokens) {
+          if (tok && titleNorm.includes(tok)) matched++;
+        }
+        if (tokens.length) score += Math.round((matched / tokens.length) * 40);
+        if (item?.poster) score += 4;
+        if (item?.year) score += 3;
+        return score;
+      }
+
       async function performSearchQuery(q) {
         const query = String(q || "").trim();
         clearTopFocus();
@@ -4814,25 +5432,62 @@
 
         state.loading = true;
         showToast(`${t("searchingFor")} "${query}"...`);
+        const normQ = normalizeSearchText(query);
+        const tokens = normQ.split(" ").filter((w) => w.length >= 2);
         try {
           if (state.searchScope === "site" && state.source && typeof state.source.search === "function") {
-            const results = await state.source.search(query);
+            const results = await window.OEMixyUtils.withTimeout(
+              state.source.search(query).catch(() => []),
+              10000,
+              []
+            );
+            const ranked = (results || [])
+              .map((it, i) => ({ it, i, sc: scoreSearchRelevance(it, normQ, tokens) }))
+              .sort((a, b) => (b.sc - a.sc) || (a.i - b.i))
+              .map((x) => x.it);
             state.section = { id: "search", title: `${t("unifiedSearch")}: ${query}`, path: "" };
-            state.items = results || [];
+            state.items = ranked;
             state.screen = "items";
             state.index = 0;
             state.focusZone = "list";
             render();
+            showToast(`${ranked.length} ${t("searchResultUnit")}`);
           } else {
             const enabledSources = getEnabledOrderedSources();
-            const tasks = enabledSources.map((s) =>
-              window.OEMixyUtils.withTimeout(s.search(query).catch(() => []), 9000, [])
-            );
+            const failedNames = [];
+            const tasks = enabledSources.map(async (s, sIdx) => {
+              let timedOut = false;
+              const arr = await window.OEMixyUtils.withTimeout(
+                s.search(query)
+                  .then((res) => ({ ok: true, res: Array.isArray(res) ? res : [] }))
+                  .catch(() => ({ ok: false, res: [] })),
+                9000,
+                (() => { timedOut = true; return { ok: false, timedOut: true, res: [] }; })()
+              );
+              if (!arr.ok || timedOut) failedNames.push(s.shortName || s.id);
+              return { s, sIdx, res: arr.res || [] };
+            });
             const settled = await Promise.allSettled(tasks);
-            const merged = [];
+            const dedupMap = new Map();
             for (const r of settled) {
-              if (r.status === "fulfilled" && Array.isArray(r.value)) merged.push(...r.value);
+              if (r.status !== "fulfilled") continue;
+              const { s, sIdx, res } = r.value;
+              res.forEach((rawItem, idxInSrc) => {
+                if (!rawItem || !rawItem.url) return;
+                const item = { ...rawItem, sourceId: rawItem.sourceId || s.id };
+                const nTitle = normalizeSearchText(item.title);
+                const key = nTitle ? `${nTitle}::${item.year || ""}` : item.url;
+                const sc = scoreSearchRelevance(item, normQ, tokens) + Math.max(0, 12 - sIdx * 0.25);
+                const prev = dedupMap.get(key);
+                if (!prev || sc > prev.sc) {
+                  dedupMap.set(key, { item, sc, order: sIdx * 100 + idxInSrc });
+                }
+              });
             }
+            const merged = Array.from(dedupMap.values())
+              .sort((a, b) => (b.sc - a.sc) || (a.order - b.order))
+              .map((x) => x.item);
+
             if (enabledSources.length) state.source = enabledSources[0];
             state.section = { id: "search-all", title: `${t("unifiedSearch")}: ${query}`, path: "" };
             state.items = merged;
@@ -4840,6 +5495,13 @@
             state.index = 0;
             state.focusZone = "list";
             render();
+            if (failedNames.length && merged.length) {
+              showToast(`${merged.length} ${t("searchResultUnit")} • ${t("searchPartialFail")} ${failedNames.length}`);
+            } else if (failedNames.length && !merged.length) {
+              showToast(t("errSearch"));
+            } else {
+              showToast(`${merged.length} ${t("searchResultUnit")}`);
+            }
           }
         } catch (_) {
           showToast(t("errSearch"));
@@ -4855,6 +5517,7 @@
       }
 
       function openUpdateModal(remoteVersion, currentVersion, message) {
+        savePreModalFocus();
         state.hasUpdate = true;
         state.updateRemoteVersion = remoteVersion;
         state.updateModalMode = "available";
@@ -4872,6 +5535,7 @@
       }
 
       function openNoUpdateModal(message) {
+        savePreModalFocus();
         state.hasUpdate = false;
         state.updateModalMode = "uptodate";
         const dot = document.getElementById("updateDot");
@@ -4889,6 +5553,7 @@
       }
 
       function openExitModal() {
+        savePreModalFocus();
         state.activeModal = "exit";
         state.modalBtnIndex = 0;
         document.getElementById("exitOverlay").classList.add("open");
@@ -4901,8 +5566,66 @@
         state.modalBtnIndex = -1;
         document.querySelectorAll(".modal-overlay").forEach((el) => el.classList.remove("open"));
         document.querySelectorAll(".modal-overlay .focused").forEach((el) => el.classList.remove("focused"));
-        clearTopFocus();
+        if (state.savedFocus) {
+          state.focusZone = state.savedFocus.focusZone || "list";
+          if (typeof state.savedFocus.topIndex === "number") state.topIndex = state.savedFocus.topIndex;
+          if (typeof state.savedFocus.index === "number") state.index = state.savedFocus.index;
+          state.savedFocus = null;
+          if (state.focusZone !== "top") clearTopFocus();
+        } else {
+          clearTopFocus();
+        }
         updateListFocusOnly();
+      }
+
+      function moveGeometricFocus(elements, currentIdx, dir) {
+        if (!elements || !elements.length) return -1;
+        if (currentIdx < 0 || currentIdx >= elements.length) return 0;
+        const curRect = elements[currentIdx].getBoundingClientRect();
+        if (!curRect || (curRect.width === 0 && curRect.height === 0)) {
+          return (dir === "DOWN" || dir === "RIGHT")
+            ? Math.min(elements.length - 1, currentIdx + 1)
+            : Math.max(0, currentIdx - 1);
+        }
+        const cx = curRect.left + curRect.width / 2;
+        const cy = curRect.top + curRect.height / 2;
+        let bestIdx = -1;
+        let bestScore = Infinity;
+
+        for (let i = 0; i < elements.length; i++) {
+          if (i === currentIdx) continue;
+          const r = elements[i].getBoundingClientRect();
+          if (!r || (r.width === 0 && r.height === 0)) continue;
+          const tx = r.left + r.width / 2;
+          const ty = r.top + r.height / 2;
+          const dx = tx - cx;
+          const dy = ty - cy;
+
+          let valid = false;
+          let primary = 0;
+          let secondary = 0;
+          if (dir === "UP" && dy < -8) {
+            valid = true; primary = -dy; secondary = Math.abs(dx);
+          } else if (dir === "DOWN" && dy > 8) {
+            valid = true; primary = dy; secondary = Math.abs(dx);
+          } else if (dir === "LEFT" && dx < -8) {
+            valid = true; primary = -dx; secondary = Math.abs(dy);
+          } else if (dir === "RIGHT" && dx > 8) {
+            valid = true; primary = dx; secondary = Math.abs(dy);
+          }
+          if (!valid) continue;
+
+          // Strongly prefer elements aligned on the same row for LEFT/RIGHT, or same column for UP/DOWN
+          if ((dir === "LEFT" || dir === "RIGHT") && secondary > Math.max(curRect.height, r.height) * 0.85) {
+            continue;
+          }
+          const score = primary + secondary * 2.2;
+          if (score < bestScore) {
+            bestScore = score;
+            bestIdx = i;
+          }
+        }
+        return bestIdx;
       }
 
       function getModalFocusables() {
@@ -4910,7 +5633,7 @@
           return [
             document.getElementById("btnSettingsClose"),
             ...document.querySelectorAll("#settingsTabsBar .settings-tab-btn"),
-            ...document.querySelectorAll("#settingsTabBody [data-cfg-opt], #settingsTabBody .provider-input")
+            ...document.querySelectorAll("#settingsTabBody [data-cfg-opt], #settingsTabBody .provider-input, #settingsTabBody .sub-range-slider")
           ].filter(Boolean);
         }
         if (state.activeModal === "sourceConfig") {
@@ -4923,7 +5646,12 @@
             ...document.querySelectorAll("#sourceConfigActions .modal-btn")
           ].filter(Boolean);
         }
-        if (state.activeModal === "story") return Array.from(document.querySelectorAll("#storyModalActions .modal-btn"));
+        if (state.activeModal === "story") {
+          return [
+            ...document.querySelectorAll("#storyZoomBar button"),
+            ...document.querySelectorAll("#storyModalActions .modal-btn")
+          ].filter(Boolean);
+        }
         if (state.activeModal === "confirm") return Array.from(document.querySelectorAll("#confirmModalActions .modal-btn"));
         if (state.activeModal === "search") return [document.getElementById("searchInput"), ...document.querySelectorAll("#searchModalActions .modal-btn")];
         if (state.activeModal === "update") {
@@ -4946,7 +5674,11 @@
         if (activeEl && typeof activeEl.scrollIntoView === "function") {
           activeEl.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
-        if (activeEl?.tagName === "INPUT") activeEl.focus();
+        if (activeEl?.tagName === "INPUT") {
+          activeEl.focus();
+        } else if (document.activeElement && document.activeElement.tagName === "INPUT" && typeof document.activeElement.blur === "function") {
+          document.activeElement.blur();
+        }
       }
 
       function handleSourcesModalKey(key) {
@@ -5037,18 +5769,34 @@
         }
         if (state.activeModal === "story") {
           const box = document.getElementById("storyModalText");
-          if (key === "UP") { box.scrollTop -= 90; return true; }
-          if (key === "DOWN") { box.scrollTop += 90; return true; }
-          if (key === "LEFT") { state.modalBtnIndex++; updateModalFocus(); return true; }
-          if (key === "RIGHT") { state.modalBtnIndex--; updateModalFocus(); return true; }
+          const items = getModalFocusables();
+          const curEl = items[state.modalBtnIndex];
+          if (key === "LEFT" || key === "RIGHT" || key === "UP" || key === "DOWN") {
+            const nextIdx = moveGeometricFocus(items, state.modalBtnIndex, key);
+            if (nextIdx >= 0) {
+              state.modalBtnIndex = nextIdx;
+              updateModalFocus();
+            } else if (key === "UP") {
+              box.scrollTop -= 90;
+            } else if (key === "DOWN") {
+              box.scrollTop += 90;
+            }
+            return true;
+          }
           if (key === "OK") {
-            const btn = getModalFocusables()[state.modalBtnIndex];
-            if (btn?.getAttribute("data-story-btn") === "fav") {
+            const act = curEl?.getAttribute("data-story-btn");
+            if (act === "fontDec") {
+              applyStoryFontSize(state.storyFontSize - 2);
+            } else if (act === "fontInc") {
+              applyStoryFontSize(state.storyFontSize + 2);
+            } else if (act === "fontReset") {
+              applyStoryFontSize(18);
+            } else if (act === "fav") {
               const target = (state.screen === "episodes" || state.screen === "servers")
                 ? state.item
                 : getCurrentList()[state.index];
               const added = toggleFavorite(target);
-              btn.textContent = added ? t("removeFav") : t("addFav");
+              curEl.textContent = added ? t("removeFav") : t("addFav");
               render();
             } else {
               closeModals();
@@ -5059,13 +5807,32 @@
         }
 
         const items = getModalFocusables();
-        if (key === "LEFT" || key === "DOWN") {
-          state.modalBtnIndex = state.modalBtnIndex < 0 ? 0 : (state.modalBtnIndex + 1) % items.length;
-          updateModalFocus();
+        const curActive = state.modalBtnIndex >= 0 ? items[state.modalBtnIndex] : null;
+        if (state.activeModal === "settings" && curActive?.tagName === "INPUT" && curActive.type === "range" && (key === "LEFT" || key === "RIGHT")) {
+          const minV = Number(curActive.min || 0);
+          const maxV = Number(curActive.max || 100);
+          const curV = Number(curActive.value || minV);
+          const step = (maxV - minV) >= 40 ? 4 : 1;
+          const isLtr = document.documentElement.dir === "ltr";
+          const delta = ((key === "RIGHT") === isLtr) ? step : -step;
+          curActive.value = String(Math.min(maxV, Math.max(minV, curV + delta)));
+          curActive.dispatchEvent(new Event("input", { bubbles: true }));
           return true;
         }
-        if (key === "RIGHT" || key === "UP") {
-          state.modalBtnIndex = state.modalBtnIndex < 0 ? Math.max(0, items.length - 1) : (state.modalBtnIndex - 1 + items.length) % items.length;
+
+        if (key === "LEFT" || key === "DOWN" || key === "RIGHT" || key === "UP") {
+          if (state.modalBtnIndex < 0) {
+            state.modalBtnIndex = 0;
+          } else {
+            const geoNext = moveGeometricFocus(items, state.modalBtnIndex, key);
+            if (geoNext >= 0) {
+              state.modalBtnIndex = geoNext;
+            } else if (key === "LEFT" || key === "DOWN") {
+              state.modalBtnIndex = (state.modalBtnIndex + 1) % items.length;
+            } else {
+              state.modalBtnIndex = (state.modalBtnIndex - 1 + items.length) % items.length;
+            }
+          }
           updateModalFocus();
           return true;
         }
@@ -5164,6 +5931,32 @@
           if (key === "RIGHT") { state.topIndex += isLtr ? 1 : -1; renderTopFocus(); return true; }
           if (key === "OK") { activateTopButton(); return true; }
           return true;
+        }
+
+        // TV Grid 2D Spatial Navigation
+        if (state.layout === "grid") {
+          const grid = document.getElementById("tvGridCards");
+          const cards = grid ? Array.from(grid.children).filter((el) => el.classList.contains("grid-card")) : [];
+          if (key === "OK") { selectCurrent(); return true; }
+          if (!cards.length) {
+            if (key === "UP") { state.focusZone = "top"; updateListFocusOnly(); return true; }
+            return false;
+          }
+          if (key === "UP" || key === "DOWN" || key === "LEFT" || key === "RIGHT") {
+            const nextIdx = moveGeometricFocus(cards, state.index, key);
+            if (nextIdx >= 0) {
+              state.index = nextIdx;
+              updateListFocusOnly();
+              return true;
+            }
+            if (key === "UP") {
+              state.focusZone = "top";
+              updateListFocusOnly();
+              return true;
+            }
+            return true;
+          }
+          return false;
         }
 
         // List / Carousel Navigation
@@ -5276,6 +6069,7 @@
       window.onAndroidLayout = function (mode) { applyLayout(mode, false); };
       window.onAndroidLanguage = function (lang) { applyLanguage(lang, false); };
       window.onAndroidUiQuality = function (q) { applyUiQuality(q, false); };
+      window.onAndroidUi3d = function (enabled) { applyUi3d(enabled, false); };
       window.onAndroidFontScale = function (sc) { applyFontScale(sc, false); };
       window.onAndroidPlayerMode = function (pm) { applyPlayerMode(pm, false); };
       window.onAndroidSubtitlePrefs = function (styleJson, credsJson) {
@@ -5331,7 +6125,13 @@
         if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); saveSourceConfigModal(); }
       });
 
-      document.querySelector("[data-story-btn='fav']").onclick = () => { state.modalBtnIndex = 0; handleModalKey("OK"); };
+      document.getElementById("btnStoryFontDec").onclick = () => applyStoryFontSize(state.storyFontSize - 2);
+      document.getElementById("btnStoryFontInc").onclick = () => applyStoryFontSize(state.storyFontSize + 2);
+      document.getElementById("btnStoryFontReset").onclick = () => applyStoryFontSize(18);
+      document.querySelector("[data-story-btn='fav']").onclick = () => {
+        state.modalBtnIndex = document.querySelectorAll("#storyZoomBar button").length;
+        handleModalKey("OK");
+      };
       document.querySelector("[data-story-btn='close']").onclick = () => closeModals();
       document.querySelector("[data-confirm-btn='ok']").onclick = () => { state.modalBtnIndex = 0; handleModalKey("OK"); };
       document.querySelector("[data-confirm-btn='external']").onclick = () => { state.modalBtnIndex = 1; handleModalKey("OK"); };
@@ -5356,7 +6156,7 @@
       let enterLongFired = false;
       window.addEventListener("keydown", (e) => {
         const activeTag = document.activeElement?.tagName;
-        if ((state.activeModal === "search" || state.activeModal === "settings" || state.activeModal === "sourceConfig") && activeTag === "INPUT") {
+        if ((state.activeModal === "search" || state.activeModal === "settings" || state.activeModal === "sourceConfig") && activeTag === "INPUT" && document.activeElement?.type !== "range") {
           if (e.key === "Escape") {
             e.preventDefault();
             if (state.activeModal === "sourceConfig") cancelSourceConfigModal();
@@ -5381,7 +6181,8 @@
       });
 
       window.addEventListener("keyup", (e) => {
-        if ((state.activeModal === "search" || state.activeModal === "settings" || state.activeModal === "sourceConfig") && document.activeElement?.tagName === "INPUT") return;
+        const activeEl = document.activeElement;
+        if ((state.activeModal === "search" || state.activeModal === "settings" || state.activeModal === "sourceConfig") && activeEl?.tagName === "INPUT" && activeEl?.type !== "range") return;
         if (e.key === "Enter") {
           e.preventDefault();
           clearTimeout(enterTimer);
@@ -5400,7 +6201,9 @@
       applyTheme(state.theme, false);
       applyLayout(state.layout, false);
       applyUiQuality(state.uiQuality, false);
+      applyUi3d(state.ui3d, false);
       applyFontScale(state.uiFontScale, false);
+      applyStoryFontSize(state.storyFontSize);
       applyPlayerMode(state.playerMode, false);
       applyLanguage(state.lang, false);
       updateClock();
