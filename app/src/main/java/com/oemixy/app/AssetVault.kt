@@ -64,13 +64,24 @@ object AssetVault {
         }.getOrNull()
     }
 
-    fun decryptBytes(raw: ByteArray): ByteArray {
-        return decryptBytesStrict(raw) ?: raw
+    /**
+     * Strictly decrypts an OEMXENC1 payload. Returns null on decryption failure or missing key
+     * (never returns raw encrypted bytes as if they were valid plaintext/tokens).
+     */
+    fun decryptBytes(raw: ByteArray): ByteArray? {
+        return decryptBytesStrict(raw)
     }
 
-    fun encryptIfConfigured(plain: ByteArray): ByteArray {
+    /**
+     * Encrypts sensitive data when the vault key is configured; returns null instead of
+     * silently passing plaintext when the key is missing or encryption fails.
+     */
+    fun encryptSensitiveOrNull(plain: ByteArray): ByteArray? {
         if (isEncryptedPayload(plain)) return plain
-        val key = aesKeyBytes ?: return plain
+        val key = aesKeyBytes ?: run {
+            android.util.Log.w("OEMixyVault", "Vault key missing; refusing silent plaintext fallback for sensitive payload.")
+            return null
+        }
         return runCatching {
             val iv = ByteArray(IV_LEN)
             random.nextBytes(iv)
@@ -82,11 +93,18 @@ object AssetVault {
                 System.arraycopy(iv, 0, this, MAGIC.size, IV_LEN)
                 System.arraycopy(encrypted, 0, this, MAGIC.size + IV_LEN, encrypted.size)
             }
-        }.getOrDefault(plain)
+        }.onFailure { err ->
+            android.util.Log.e("OEMixyVault", "AES-GCM encryption failed: ${err.message}")
+        }.getOrNull()
     }
 
-    fun openDecryptedStream(raw: ByteArray): InputStream {
-        return ByteArrayInputStream(decryptBytes(raw))
+    fun encryptIfConfigured(plain: ByteArray): ByteArray {
+        return encryptSensitiveOrNull(plain)
+            ?: throw IllegalStateException("Vault encryption key is unavailable or encryption failed.")
+    }
+
+    fun openDecryptedStream(raw: ByteArray): InputStream? {
+        return openDecryptedStreamStrict(raw)
     }
 
     fun openDecryptedStreamStrict(raw: ByteArray): InputStream? {
@@ -94,15 +112,12 @@ object AssetVault {
         return ByteArrayInputStream(decrypted)
     }
 
-    fun decryptText(raw: ByteArray): String {
-        return decryptBytes(raw).toString(Charsets.UTF_8)
+    fun decryptText(raw: ByteArray): String? {
+        return decryptBytes(raw)?.toString(Charsets.UTF_8)
     }
 
     fun openAssetDecryptedStream(assets: AssetManager, relPath: String): InputStream? {
-        return runCatching {
-            val raw = assets.open(relPath).use { it.readBytes() }
-            ByteArrayInputStream(decryptBytes(raw))
-        }.getOrNull()
+        return openAssetDecryptedStreamStrict(assets, relPath)
     }
 
     fun openAssetDecryptedStreamStrict(assets: AssetManager, relPath: String): InputStream? {
@@ -125,7 +140,9 @@ object AssetVault {
         if (clean.length < (MAGIC.size + IV_LEN + 16) * 2) return ""
         return runCatching {
             val raw = hexToBytes(clean)
-            decryptBytes(raw).toString(Charsets.UTF_8).trim()
+            if (!isEncryptedPayload(raw)) return@runCatching ""
+            val decrypted = decryptBytesStrict(raw) ?: return@runCatching ""
+            decrypted.toString(Charsets.UTF_8).trim()
         }.getOrDefault("")
     }
 

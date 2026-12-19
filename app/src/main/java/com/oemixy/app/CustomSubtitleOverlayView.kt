@@ -24,6 +24,17 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
 
     private var linesText: String = ""
     private var styleConfig: SubtitleStyleConfig = SubtitleStyleConfig()
+    private var fontScalePct: Int = 100
+    private var styleVersion: Int = 0
+
+    // Cached StaticLayout instances to prevent per-frame allocations on Android TV
+    private var cachedFillLayout: StaticLayout? = null
+    private var cachedStrokeLayout: StaticLayout? = null
+    private var cachedText: String = ""
+    private var cachedMaxLayoutWidth: Int = -1
+    private var cachedStyleVersion: Int = -1
+    private var cachedMaxLineW: Float = 0f
+    private var cachedBlockH: Float = 0f
 
     private val fillPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -47,16 +58,32 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
     init {
         isClickable = false
         isFocusable = false
+        fontScalePct = readAppFontScalePct(context)
         applyStyle(SubtitleManager.getStyleConfig(context))
     }
 
+    private fun readAppFontScalePct(ctx: Context): Int {
+        return ctx.getSharedPreferences("oemixy_ui_prefs", Context.MODE_PRIVATE)
+            .getInt("player_sub_font_scale_pct", 100)
+            .coerceIn(95, 145)
+    }
+
+    fun applyFontScalePercent(pct: Int) {
+        val next = pct.coerceIn(95, 145)
+        if (next != fontScalePct) {
+            fontScalePct = next
+            applyStyle(styleConfig)
+        }
+    }
+
     fun applyStyle(config: SubtitleStyleConfig) {
+        fontScalePct = readAppFontScalePct(context)
         styleConfig = config
         val typeface = SubtitleManager.getFontTypeface(context, config.fontId)
-        val clampedSizeSp = config.sizeSp.coerceIn(16f, 64f)
+        val scaledSizeSp = (config.sizeSp.coerceIn(16f, 64f) * (fontScalePct / 100f)).coerceIn(16f, 72f)
         val pxSize = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP,
-            clampedSizeSp,
+            scaledSizeSp,
             resources.displayMetrics
         )
         val effectiveDp = SubtitleStyleConfig.percentToContourDp(config.contourPercent.coerceIn(1, 100))
@@ -94,7 +121,60 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
         }
         bgPaint.color = Color.argb(clampedAlpha, 4, 6, 10)
 
+        styleVersion++
+        invalidateLayoutCache()
         invalidate()
+    }
+
+    private fun invalidateLayoutCache() {
+        cachedFillLayout = null
+        cachedStrokeLayout = null
+        cachedText = ""
+        cachedMaxLayoutWidth = -1
+        cachedMaxLineW = 0f
+        cachedBlockH = 0f
+    }
+
+    private fun ensureLayouts(text: String, maxLayoutWidth: Int) {
+        if (cachedFillLayout != null &&
+            cachedText == text &&
+            cachedMaxLayoutWidth == maxLayoutWidth &&
+            cachedStyleVersion == styleVersion &&
+            (!styleConfig.contourEnabled || cachedStrokeLayout != null)
+        ) {
+            return
+        }
+
+        val fill = StaticLayout.Builder
+            .obtain(text, 0, text.length, fillPaint, maxLayoutWidth)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(0f, 1.15f)
+            .setIncludePad(true)
+            .build()
+
+        var maxLineW = 0f
+        for (i in 0 until fill.lineCount) {
+            maxLineW = maxOf(maxLineW, fill.getLineWidth(i))
+        }
+
+        val stroke = if (styleConfig.contourEnabled) {
+            StaticLayout.Builder
+                .obtain(text, 0, text.length, strokePaint, maxLayoutWidth)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setLineSpacing(0f, 1.15f)
+                .setIncludePad(true)
+                .build()
+        } else {
+            null
+        }
+
+        cachedFillLayout = fill
+        cachedStrokeLayout = stroke
+        cachedText = text
+        cachedMaxLayoutWidth = maxLayoutWidth
+        cachedStyleVersion = styleVersion
+        cachedMaxLineW = maxLineW
+        cachedBlockH = fill.height.toFloat()
     }
 
     fun setCues(cues: List<Cue>) {
@@ -117,14 +197,18 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
             return
         }
         linesText = nextText
-        visibility = if (linesText.isBlank()) GONE else VISIBLE
-        if (visibility == VISIBLE) {
+        if (nextText.isBlank()) {
+            invalidateLayoutCache()
+            visibility = GONE
+        } else {
+            visibility = VISIBLE
             invalidate()
         }
     }
 
     fun clear() {
         linesText = ""
+        invalidateLayoutCache()
         visibility = GONE
         invalidate()
     }
@@ -137,20 +221,12 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
         val horizontalPadding = (width * 0.06f).toInt().coerceAtLeast(24)
         val maxLayoutWidth = (width - horizontalPadding * 2).coerceAtLeast(100)
 
-        val fillLayout = StaticLayout.Builder
-            .obtain(text, 0, text.length, fillPaint, maxLayoutWidth)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(0f, 1.15f)
-            .setIncludePad(true)
-            .build()
+        ensureLayouts(text, maxLayoutWidth)
+        val fillLayout = cachedFillLayout ?: return
+        val strokeLayout = cachedStrokeLayout
 
-        var maxLineW = 0f
-        for (i in 0 until fillLayout.lineCount) {
-            maxLineW = maxOf(maxLineW, fillLayout.getLineWidth(i))
-        }
-
-        val blockW = (maxLineW + dp(28)).coerceAtMost(maxLayoutWidth.toFloat())
-        val blockH = fillLayout.height.toFloat()
+        val blockW = (cachedMaxLineW + dp(28)).coerceAtMost(maxLayoutWidth.toFloat())
+        val blockH = cachedBlockH
         val posPct = styleConfig.verticalPos.coerceIn(1, 60)
         val bottomMargin = dp(10).toFloat() + (height * (posPct / 100f))
         val minTop = dp(12).toFloat()
@@ -171,13 +247,7 @@ class CustomSubtitleOverlayView(context: Context) : View(context) {
         canvas.save()
         canvas.translate(startX, startY)
 
-        if (styleConfig.contourEnabled) {
-            val strokeLayout = StaticLayout.Builder
-                .obtain(text, 0, text.length, strokePaint, maxLayoutWidth)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setLineSpacing(0f, 1.15f)
-                .setIncludePad(true)
-                .build()
+        if (styleConfig.contourEnabled && strokeLayout != null) {
             strokeLayout.draw(canvas)
         }
 

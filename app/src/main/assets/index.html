@@ -713,23 +713,30 @@
 
     .tv-grid-cards {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      align-content: start;
+    }
+
+    @media (max-width: 720px) {
+      .tv-grid-cards {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
     }
 
     .tv-grid-cards.compact-tiles {
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 
     .grid-card {
       position: relative;
       background: var(--bg-row);
       border: 1.5px solid var(--border-subtle);
-      border-radius: 12px;
-      padding: 10px;
+      border-radius: 10px;
+      padding: 6px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 5px;
       cursor: pointer;
     }
 
@@ -743,7 +750,8 @@
     .grid-card-poster {
       width: 100%;
       aspect-ratio: 2 / 3;
-      border-radius: 8px;
+      max-height: 29vh;
+      border-radius: 7px;
       overflow: hidden;
       background: rgba(4, 6, 10, 0.72);
       display: flex;
@@ -862,6 +870,17 @@
       color: var(--accent);
     }
 
+    .hero-banner-story {
+      font-size: calc(13.5px * var(--ui-scale));
+      line-height: 1.48;
+      color: rgba(241, 245, 249, 0.9);
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      max-width: 92%;
+    }
+
     .hero-cta-pill {
       display: inline-flex;
       align-items: center;
@@ -928,7 +947,7 @@
 
     .h-card {
       flex: 0 0 auto;
-      width: 148px;
+      width: 176px;
       background: var(--bg-row);
       border: 1.5px solid var(--border-subtle);
       border-radius: 11px;
@@ -1844,7 +1863,7 @@
         <span>•</span>
         <span class="hint-back-click" id="footerBackTrigger"><span class="hint-key">BACK</span> <span id="lblHintBack">رجوع</span></span>
       </div>
-      <div class="footer-version" id="versionLabel">النسخة v11.0</div>
+      <div class="footer-version" id="versionLabel">النسخة v11.1</div>
     </div>
   </div>
 
@@ -2548,11 +2567,22 @@
         bgMode: "transparent"
       };
 
+      const PLAYER_APPEARANCE_KEY = "oemixy_player_appearance_v1";
+      const DEFAULT_PLAYER_APPEARANCE = {
+        showClock24h: true,
+        showMovieTime: true,
+        bgAlpha: 86,
+        panelTheme: "dark",
+        subFontScalePct: 100
+      };
+
       const DEFAULT_SUB_CREDS = {
         subdl: { enabled: true, username: "", password: "", apiKey: "" },
-        opensubtitles: { enabled: true, username: "", password: "", apiKey: "" },
-        podnapisi: { enabled: true, username: "", password: "", apiKey: "" },
+        opensubtitles_org: { enabled: true, username: "", password: "", apiKey: "" },
+        opensubtitles_com: { enabled: true, username: "", password: "", apiKey: "" },
+        subsource: { enabled: true, username: "", password: "", apiKey: "" },
         subscene: { enabled: true, username: "", password: "", apiKey: "" },
+        addic7ed: { enabled: true, username: "", password: "", apiKey: "" },
         ai: { enabled: true, username: "", password: "", apiKey: "" }
       };
 
@@ -2598,7 +2628,7 @@
           optEmerald: "زمردي",
           optVertical: "تصميم عمودي",
           optHorizontal: "تصميم أفقي",
-          optGrid: "شبكة التلفاز • TV Grid",
+          optGrid: "تصميم شبكي",
           optPhone: "تصميم الهاتف",
           ui3dLabel: "العمق ثلاثي الأبعاد (3D) للواجهة (اختياري):",
           ui3dOn: "مفعّل (3D)",
@@ -2645,7 +2675,17 @@
           userPlaceholder: "اسم المستخدم (اختياري)",
           passPlaceholder: "كلمة السر (اختياري)",
           apiPlaceholder: "مفتاح API Key (اختياري)",
-          aiFirebaseNotice: "ملاحظة: ترجمة الذكاء الاصطناعي بـ Gemini تتطلب تفعيل Firebase AI Logic (حالياً تعمل بوضع معاينة تجريبية لملفات SRT).",
+          aiFirebaseNotice: "يعمل محرك الترجمة المجاني افتراضياً. أدخل مفتاح Gemini API Free Tier هنا (اختياري) للحصول على ترجمة أدق — يُحفظ مشفراً على الجهاز.",
+          playerClock24hLabel: "إظهار الساعة (نظام 24 ساعة) أعلى اليمين:",
+          playerMovieTimeLabel: "إظهار وقت الفيلم أعلى اليسار:",
+          playerPanelThemeLabel: "مظهر قوائم المشغل:",
+          playerPanelOpacityLabel: "شفافية قوائم المشغل:",
+          playerSubScaleLabel: "تكبير إضافي لخط الترجمة (95% - 145%):",
+          optShow: "إظهار",
+          optHide: "إخفاء",
+          pThemeDark: "داكن",
+          pThemeSlate: "رمادي ليلي",
+          pThemeGlass: "زجاجي",
           close: "إغلاق",
           sourcesMgrTitle: "إدارة المصادر والدومين والترتيب",
           domainBtn: "دومين",
@@ -2734,7 +2774,7 @@
           themeSavedToast: "تم تحديث لون الواجهة",
           layoutVerticalToast: "تم تفعيل التصميم العمودي",
           layoutHorizontalToast: "تم تفعيل التصميم الأفقي",
-          layoutGridToast: "تم تفعيل شبكة التلفاز (TV Grid)",
+          layoutGridToast: "تم تفعيل تصميم شبكي (6×2)",
           layoutPhoneToast: "تم تفعيل تصميم الهاتف",
           ui3dOnToast: "تم تفعيل الوضع ثلاثي الأبعاد (3D)",
           ui3dOffToast: "تم العودة إلى الوضع المسطّح (2D)",
@@ -2780,7 +2820,7 @@
           optEmerald: "Émeraude",
           optVertical: "Mode Vertical",
           optHorizontal: "Mode Horizontal",
-          optGrid: "Grille TV • TV Grid",
+          optGrid: "Grille 6×2",
           optPhone: "Mode Téléphone",
           ui3dLabel: "Effet de profondeur 3D (optionnel) :",
           ui3dOn: "Activé (3D)",
@@ -2827,7 +2867,17 @@
           userPlaceholder: "Nom d'utilisateur (optionnel)",
           passPlaceholder: "Mot de passe (optionnel)",
           apiPlaceholder: "Clé API (optionnel)",
-          aiFirebaseNotice: "Note : La traduction IA Gemini nécessite Firebase AI Logic (mode aperçu actif).",
+          aiFirebaseNotice: "Moteur gratuit actif par défaut. Clé Gemini API optionnelle (chiffrée localement).",
+          playerClock24hLabel: "Afficher l'horloge 24h en haut à droite :",
+          playerMovieTimeLabel: "Afficher le temps du film en haut à gauche :",
+          playerPanelThemeLabel: "Thème des menus du lecteur :",
+          playerPanelOpacityLabel: "Opacité des menus :",
+          playerSubScaleLabel: "Échelle police sous-titres (95% - 145%) :",
+          optShow: "Afficher",
+          optHide: "Masquer",
+          pThemeDark: "Sombre",
+          pThemeSlate: "Ardoise",
+          pThemeGlass: "Verre",
           close: "Fermer",
           sourcesMgrTitle: "Sources, Domaines & Ordre",
           domainBtn: "Domaine",
@@ -2916,7 +2966,7 @@
           themeSavedToast: "Thème appliqué",
           layoutVerticalToast: "Mode vertical activé",
           layoutHorizontalToast: "Mode horizontal activé",
-          layoutGridToast: "Mode Grille TV activé",
+          layoutGridToast: "Mode Grille 6×2 activé",
           layoutPhoneToast: "Mode téléphone activé",
           ui3dOnToast: "Mode 3D activé",
           ui3dOffToast: "Mode 2D plat activé",
@@ -2962,7 +3012,7 @@
           optEmerald: "Emerald",
           optVertical: "Vertical Layout",
           optHorizontal: "Horizontal Layout",
-          optGrid: "TV Grid",
+          optGrid: "Grid 6×2",
           optPhone: "Phone Layout",
           ui3dLabel: "Optional 3D UI Depth Mode:",
           ui3dOn: "Enabled (3D)",
@@ -3009,7 +3059,17 @@
           userPlaceholder: "Username (optional)",
           passPlaceholder: "Password (optional)",
           apiPlaceholder: "API Key (optional)",
-          aiFirebaseNotice: "Note: Gemini AI translation requires Firebase AI Logic (placeholder SRT preview mode active).",
+          aiFirebaseNotice: "Free batch translator is active by default. Optional Gemini API key (stored encrypted on-device).",
+          playerClock24hLabel: "Show 24h clock (top-right):",
+          playerMovieTimeLabel: "Show movie time (top-left):",
+          playerPanelThemeLabel: "Player menu theme:",
+          playerPanelOpacityLabel: "Player menu opacity:",
+          playerSubScaleLabel: "Subtitle font scale (95% - 145%):",
+          optShow: "Show",
+          optHide: "Hide",
+          pThemeDark: "Dark",
+          pThemeSlate: "Slate",
+          pThemeGlass: "Glass",
           close: "Close",
           sourcesMgrTitle: "Sources, Domains & Order",
           domainBtn: "Domain",
@@ -3098,7 +3158,7 @@
           themeSavedToast: "Theme updated",
           layoutVerticalToast: "Vertical layout enabled",
           layoutHorizontalToast: "Horizontal layout enabled",
-          layoutGridToast: "TV Grid layout enabled",
+          layoutGridToast: "Grid 6×2 layout enabled",
           layoutPhoneToast: "Phone layout enabled",
           ui3dOnToast: "3D UI depth mode enabled",
           ui3dOffToast: "Flat 2D UI mode enabled",
@@ -3146,6 +3206,7 @@
         uiFontScale: safeGetStorage(FONT_SCALE_STORAGE_KEY, "md"),
         storyFontSize: Math.min(28, Math.max(13, parseInt(safeGetStorage(STORY_FONT_SIZE_KEY, "18"), 10) || 18)),
         playerMode: safeGetStorage(PLAYER_MODE_STORAGE_KEY, "internal"),
+        playerAppearance: loadJsonPref(PLAYER_APPEARANCE_KEY, DEFAULT_PLAYER_APPEARANCE),
         subStyle: loadJsonPref(SUB_STYLE_STORAGE_KEY, DEFAULT_SUB_STYLE),
         subCreds: loadJsonPref(SUB_CREDS_STORAGE_KEY, DEFAULT_SUB_CREDS),
         settingsTab: "appearance", // "appearance" | "player" | "subtitles" | "language"
@@ -3377,6 +3438,13 @@
         }
       }
 
+      function persistPlayerAppearance(notifyAndroid = true) {
+        localStorage.setItem(PLAYER_APPEARANCE_KEY, JSON.stringify(state.playerAppearance));
+        if (notifyAndroid && window.AndroidBridge && typeof window.AndroidBridge.setPlayerAppearancePrefs === "function") {
+          window.AndroidBridge.setPlayerAppearancePrefs(JSON.stringify(state.playerAppearance));
+        }
+      }
+
       function applyLanguage(lang, notifyAndroid = true) {
         const clean = lang === "fr" ? "fr" : (lang === "en" ? "en" : "ar");
         state.lang = clean;
@@ -3456,7 +3524,7 @@
             if (ver) setTxt("versionLabel", `${t("versionPrefix")} ${ver}`);
           } catch (_) {}
         } else {
-          setTxt("versionLabel", `${t("versionPrefix")} v11.0`);
+          setTxt("versionLabel", `${t("versionPrefix")} v11.1`);
         }
       }
 
@@ -3716,10 +3784,15 @@
           mediaHtml = p ? `<img src="${escapeHtml(p)}" alt="" />` : `<span style="font-size:28px;">🎬</span>`;
         }
 
+        const storyTxt = (state.screen !== "sources" && state.screen !== "sections")
+          ? (m.story || m.plot || m.description || "").trim()
+          : "";
+
         hero.innerHTML = `
           <div class="hero-banner-info">
             <div class="hero-banner-title">${escapeHtml(title)}</div>
             ${meta ? `<div class="hero-banner-meta">${escapeHtml(meta)}</div>` : ""}
+            ${storyTxt ? `<div class="hero-banner-story">${escapeHtml(storyTxt)}</div>` : ""}
             <div class="hero-cta-pill">${cta}</div>
           </div>
           <div class="hero-banner-media${isSquare ? " square-logo" : ""}">${mediaHtml}</div>
@@ -4819,16 +4892,13 @@
 
       function isSubProviderConnected(provKey, cred) {
         if (!cred || !cred.enabled) return false;
-        if (provKey === "opensubtitles") {
-          const hasApi = Boolean((cred.apiKey || "").trim());
-          const hasUser = Boolean((cred.username || "").trim());
-          const hasPass = Boolean((cred.password || "").trim());
-          return hasApi && (!hasUser || hasPass);
-        }
         if (provKey === "subdl") {
           return Boolean((cred.apiKey || "").trim());
         }
-        return true;
+        if (provKey === "ai") {
+          return true; // Default free batch engine is always available; Gemini API key enhances it
+        }
+        return Boolean((cred.username || "").trim() && (cred.password || "").trim());
       }
 
       function renderSettingsModalContent() {
@@ -4903,16 +4973,56 @@
             </div>
           `;
         } else if (state.settingsTab === "player") {
+          const pa = { ...DEFAULT_PLAYER_APPEARANCE, ...(state.playerAppearance || {}) };
           const players = [
             ["internal", t("playerInternal")],
             ["external", t("playerExternal")],
             ["ask", t("playerAsk")]
           ];
+          const pThemes = [
+            ["dark", t("pThemeDark")],
+            ["slate", t("pThemeSlate")],
+            ["glass", t("pThemeGlass")]
+          ];
+          const pOpacities = [55, 70, 86, 95];
+          const subScales = [95, 100, 110, 120, 130, 145];
           body.innerHTML = `
             <div>
               <div class="settings-section-lbl">${escapeHtml(t("playerPrefLabel"))}</div>
               <div class="settings-chip-grid" style="flex-direction:column;">
                 ${players.map(([k, lbl]) => chipBtn(`player:${k}`, lbl, state.playerMode === k)).join("")}
+              </div>
+            </div>
+            <div>
+              <div class="settings-section-lbl">${escapeHtml(t("playerClock24hLabel"))}</div>
+              <div class="settings-chip-grid">
+                ${chipBtn("paClock:on", t("optShow"), Boolean(pa.showClock24h))}
+                ${chipBtn("paClock:off", t("optHide"), !pa.showClock24h)}
+              </div>
+            </div>
+            <div>
+              <div class="settings-section-lbl">${escapeHtml(t("playerMovieTimeLabel"))}</div>
+              <div class="settings-chip-grid">
+                ${chipBtn("paMovieTime:on", t("optShow"), Boolean(pa.showMovieTime))}
+                ${chipBtn("paMovieTime:off", t("optHide"), !pa.showMovieTime)}
+              </div>
+            </div>
+            <div>
+              <div class="settings-section-lbl">${escapeHtml(t("playerPanelThemeLabel"))}</div>
+              <div class="settings-chip-grid">
+                ${pThemes.map(([k, lbl]) => chipBtn(`paTheme:${k}`, lbl, pa.panelTheme === k)).join("")}
+              </div>
+            </div>
+            <div>
+              <div class="settings-section-lbl">${escapeHtml(t("playerPanelOpacityLabel"))}</div>
+              <div class="settings-chip-grid">
+                ${pOpacities.map((v) => chipBtn(`paAlpha:${v}`, `${v}%`, Number(pa.bgAlpha) === v)).join("")}
+              </div>
+            </div>
+            <div>
+              <div class="settings-section-lbl">${escapeHtml(t("playerSubScaleLabel"))}</div>
+              <div class="settings-chip-grid">
+                ${subScales.map((v) => chipBtn(`paSubScale:${v}`, `${v}%`, Number(pa.subFontScalePct) === v)).join("")}
               </div>
             </div>
           `;
@@ -4941,11 +5051,13 @@
           ];
           const cPresets = [1, 25, 50, 75, 100];
           const providers = [
-            { key: "opensubtitles", name: "OpenSubtitles.org", needApi: true, needUser: true },
-            { key: "subdl", name: "SubDL", needApi: true, needUser: false },
-            { key: "podnapisi", name: "Podnapisi", needApi: false, needUser: false },
-            { key: "subscene", name: "Subscene", needApi: false, needUser: false },
-            { key: "ai", name: "ترجمة الذكاء الاصطناعي (AI)", needApi: false, needUser: false, isAi: true }
+            { key: "subdl", name: "SubDL (API Only)", needApi: true, needUser: false },
+            { key: "opensubtitles_org", name: "OpenSubtitles.org", needApi: false, needUser: true },
+            { key: "opensubtitles_com", name: "OpenSubtitles.com", needApi: false, needUser: true },
+            { key: "subsource", name: "Subsource (subsource.net)", needApi: false, needUser: true },
+            { key: "subscene", name: "Subscene (sub-scene.com)", needApi: false, needUser: true },
+            { key: "addic7ed", name: "Addic7ed (addic7ed.com)", needApi: false, needUser: true },
+            { key: "ai", name: "Auto-Translate AI (Gemini Key)", needApi: true, needUser: false, isAi: true }
           ];
 
           const bgOn = st.bgEnabled !== undefined ? Boolean(st.bgEnabled) : (st.bgMode === "black");
@@ -5224,6 +5336,21 @@
           applyFontScale(val, true);
         } else if (kind === "player") {
           applyPlayerMode(val, true);
+        } else if (kind === "paClock") {
+          state.playerAppearance = { ...DEFAULT_PLAYER_APPEARANCE, ...state.playerAppearance, showClock24h: val === "on" };
+          persistPlayerAppearance(true);
+        } else if (kind === "paMovieTime") {
+          state.playerAppearance = { ...DEFAULT_PLAYER_APPEARANCE, ...state.playerAppearance, showMovieTime: val === "on" };
+          persistPlayerAppearance(true);
+        } else if (kind === "paTheme") {
+          state.playerAppearance = { ...DEFAULT_PLAYER_APPEARANCE, ...state.playerAppearance, panelTheme: val };
+          persistPlayerAppearance(true);
+        } else if (kind === "paAlpha") {
+          state.playerAppearance = { ...DEFAULT_PLAYER_APPEARANCE, ...state.playerAppearance, bgAlpha: Math.min(96, Math.max(45, Number(val) || 86)) };
+          persistPlayerAppearance(true);
+        } else if (kind === "paSubScale") {
+          state.playerAppearance = { ...DEFAULT_PLAYER_APPEARANCE, ...state.playerAppearance, subFontScalePct: Math.min(145, Math.max(95, Number(val) || 100)) };
+          persistPlayerAppearance(true);
         } else if (kind === "lang") {
           applyLanguage(val, true);
         } else if (kind === "subEnabled") {
@@ -6083,6 +6210,15 @@
             localStorage.setItem(SUB_CREDS_STORAGE_KEY, JSON.stringify(state.subCreds));
           }
           if (state.activeModal === "settings") renderSettingsModalContent();
+        } catch (_) {}
+      };
+      window.onAndroidPlayerAppearancePrefs = function (jsonStr) {
+        try {
+          if (jsonStr) {
+            state.playerAppearance = { ...DEFAULT_PLAYER_APPEARANCE, ...JSON.parse(jsonStr) };
+            localStorage.setItem(PLAYER_APPEARANCE_KEY, JSON.stringify(state.playerAppearance));
+            if (state.activeModal === "settings") renderSettingsModalContent();
+          }
         } catch (_) {}
       };
       window.onUpdateAvailable = function (remoteVersion, currentVersion, message) {

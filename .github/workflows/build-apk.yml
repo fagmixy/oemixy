@@ -48,8 +48,8 @@ jobs:
         run: |
           CODE=$(grep -E 'val appVersionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*=\s*([0-9]+).*/\1/')
           NAME=$(grep -E 'val appVersionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')
-          echo "code=${CODE:-10}" >> "$GITHUB_OUTPUT"
-          echo "name=${NAME:-10.0}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE:-12}" >> "$GITHUB_OUTPUT"
+          echo "name=${NAME:-11.1}" >> "$GITHUB_OUTPUT"
 
       - name: Build Signed Release APK (Unencrypted Dev Mode)
         env:

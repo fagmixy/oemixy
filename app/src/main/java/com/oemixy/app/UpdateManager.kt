@@ -1,6 +1,5 @@
 package com.oemixy.app
 
-import android.annotation.SuppressLint
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,12 +9,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 class UpdateManager(private val context: Context) {
 
@@ -38,20 +31,6 @@ class UpdateManager(private val context: Context) {
         private const val PREFS_NAME = "oemixy_ota_prefs"
         private const val KEY_VERSION = "installed_version"
         private const val KEY_SOURCES_VERSION = "installed_sources_version"
-    }
-
-    private val trustAllSslFactory by lazy {
-        val trustAll = arrayOf<TrustManager>(
-            @SuppressLint("CustomX509TrustManager")
-            object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            }
-        )
-        SSLContext.getInstance("TLS").apply {
-            init(null, trustAll, SecureRandom())
-        }.socketFactory
     }
 
     val otaDir: File
@@ -560,9 +539,6 @@ class UpdateManager(private val context: Context) {
         for (redirect in 0 until 6) {
             val url = URL(currentUrl)
             val conn = (url.openConnection() as HttpURLConnection).apply {
-                if (this is HttpsURLConnection) {
-                    sslSocketFactory = trustAllSslFactory
-                }
                 requestMethod = "GET"
                 instanceFollowRedirects = true
                 connectTimeout = 15000
@@ -734,9 +710,6 @@ class UpdateManager(private val context: Context) {
         for (redirect in 0 until 5) {
             val url = URL(currentUrl)
             val conn = (url.openConnection() as HttpURLConnection).apply {
-                if (this is HttpsURLConnection) {
-                    sslSocketFactory = trustAllSslFactory
-                }
                 requestMethod = "GET"
                 instanceFollowRedirects = true
                 connectTimeout = 10000

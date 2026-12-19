@@ -1,9 +1,9 @@
 package com.oemixy.app
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
+import android.util.Log
 import android.webkit.CookieManager
 import androidx.core.content.res.ResourcesCompat
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +13,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -23,15 +24,12 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URLEncoder
+import java.nio.ByteBuffer
 import java.nio.charset.Charset
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
+import java.nio.charset.CodingErrorAction
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 data class SubtitleStyleConfig(
     val enabled: Boolean = false,
@@ -146,16 +144,20 @@ data class ProviderCredential(
 
 data class SubtitleProvidersConfig(
     val subdl: ProviderCredential = ProviderCredential(enabled = true),
-    val opensubtitles: ProviderCredential = ProviderCredential(enabled = true),
-    val podnapisi: ProviderCredential = ProviderCredential(enabled = true),
+    val opensubtitlesOrg: ProviderCredential = ProviderCredential(enabled = true),
+    val opensubtitlesCom: ProviderCredential = ProviderCredential(enabled = true),
+    val subsource: ProviderCredential = ProviderCredential(enabled = true),
     val subscene: ProviderCredential = ProviderCredential(enabled = true),
+    val addic7ed: ProviderCredential = ProviderCredential(enabled = true),
     val ai: ProviderCredential = ProviderCredential(enabled = true)
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("subdl", subdl.toJson())
-        put("opensubtitles", opensubtitles.toJson())
-        put("podnapisi", podnapisi.toJson())
+        put("opensubtitles_org", opensubtitlesOrg.toJson())
+        put("opensubtitles_com", opensubtitlesCom.toJson())
+        put("subsource", subsource.toJson())
         put("subscene", subscene.toJson())
+        put("addic7ed", addic7ed.toJson())
         put("ai", ai.toJson())
     }
 
@@ -164,12 +166,28 @@ data class SubtitleProvidersConfig(
             if (raw.isNullOrBlank()) return SubtitleProvidersConfig()
             return runCatching {
                 val o = JSONObject(raw)
+                val legacyOs = o.optJSONObject("opensubtitles")
+                val osOrgObj = o.optJSONObject("opensubtitles_org") ?: legacyOs
+                val osComObj = o.optJSONObject("opensubtitles_com") ?: legacyOs
+                // Strip API keys from username/password-only providers
+                val osOrg = ProviderCredential.fromJson(osOrgObj).copy(apiKey = "")
+                val osCom = ProviderCredential.fromJson(osComObj).copy(apiKey = "")
+                val subSrc = ProviderCredential.fromJson(o.optJSONObject("subsource")).copy(apiKey = "")
+                val subScn = ProviderCredential.fromJson(o.optJSONObject("subscene")).copy(apiKey = "")
+                val addic = ProviderCredential.fromJson(o.optJSONObject("addic7ed")).copy(apiKey = "")
+                // SubDL uses API key only
+                val subDl = ProviderCredential.fromJson(o.optJSONObject("subdl")).copy(username = "", password = "")
+                // AI uses optional Gemini API key
+                val aiCfg = ProviderCredential.fromJson(o.optJSONObject("ai")).copy(username = "", password = "")
+
                 SubtitleProvidersConfig(
-                    subdl = ProviderCredential.fromJson(o.optJSONObject("subdl")),
-                    opensubtitles = ProviderCredential.fromJson(o.optJSONObject("opensubtitles")),
-                    podnapisi = ProviderCredential.fromJson(o.optJSONObject("podnapisi")),
-                    subscene = ProviderCredential.fromJson(o.optJSONObject("subscene")),
-                    ai = ProviderCredential.fromJson(o.optJSONObject("ai"))
+                    subdl = subDl,
+                    opensubtitlesOrg = osOrg,
+                    opensubtitlesCom = osCom,
+                    subsource = subSrc,
+                    subscene = subScn,
+                    addic7ed = addic,
+                    ai = aiCfg
                 )
             }.getOrDefault(SubtitleProvidersConfig())
         }
@@ -226,12 +244,63 @@ interface AiSubtitleTranslator {
     suspend fun translateSrt(sourceSrtFile: File, targetLang: String, destFile: File, appLang: String): AiTranslationResult
 }
 
+internal data class RawSrtBlock(
+    val index: Int,
+    val timestamp: String,
+    val text: String
+)
+
+private object SrtBlockCodec {
+    fun parseBlocks(raw: String): List<RawSrtBlock> {
+        val normalized = raw.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n').trim()
+        if (normalized.isBlank()) return emptyList()
+        val rawBlocks = normalized.split(Regex("\n{2,}"))
+        val out = ArrayList<RawSrtBlock>(rawBlocks.size)
+        var seq = 1
+        for (blk in rawBlocks) {
+            val lines = blk.lines().map { it.trimEnd() }.filter { it.isNotBlank() }
+            if (lines.isEmpty()) continue
+            val tsIdx = lines.indexOfFirst { it.contains("-->") }
+            if (tsIdx < 0) continue
+            val ts = lines[tsIdx].trim()
+            val body = lines.drop(tsIdx + 1)
+                .joinToString("\n")
+                .replace(Regex("""\{\\[^}]*\}"""), "")
+                .replace(Regex("""<[^>]+>"""), "")
+                .trim()
+            if (body.isBlank()) continue
+            out.add(RawSrtBlock(seq++, ts, body))
+        }
+        return out
+    }
+
+    fun buildSrt(blocks: List<RawSrtBlock>, translatedTexts: List<String>): String {
+        val sb = StringBuilder()
+        for (i in blocks.indices) {
+            val blk = blocks[i]
+            val body = translatedTexts.getOrNull(i)?.trim().takeUnless { it.isNullOrBlank() } ?: blk.text
+            sb.append(blk.index).append('\n')
+            sb.append(blk.timestamp).append('\n')
+            sb.append(body).append("\n\n")
+        }
+        return sb.toString()
+    }
+}
+
 /**
- * Fallback placeholder translator used when Firebase AI Logic is disabled/declined.
- * Produces valid playable SRT cues marked clearly as placeholder output so users know
- * Gemini AI translation requires enabling Firebase AI Logic.
+ * Default free batch translator using translate.googleapis.com gtx endpoint.
+ * Strictly preserves SRT block numbers and timestamps.
  */
-class PlaceholderAiSubtitleTranslator : AiSubtitleTranslator {
+class BatchFreeSubtitleTranslator(
+    private val clientProvider: () -> OkHttpClient
+) : AiSubtitleTranslator {
+    companion object {
+        private const val TAG = "OEMixySubTrans"
+        private const val BATCH_SIZE = 18
+        private const val DELIM = "\n@@@OEMIXY_SEP@@@\n"
+        private val DELIM_SPLIT = Regex("""\s*@@@OEMIXY_SEP@@@\s*""")
+    }
+
     override suspend fun translateSrt(
         sourceSrtFile: File,
         targetLang: String,
@@ -239,81 +308,280 @@ class PlaceholderAiSubtitleTranslator : AiSubtitleTranslator {
         appLang: String
     ): AiTranslationResult = withContext(Dispatchers.IO) {
         val raw = runCatching { sourceSrtFile.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
-        if (raw.isBlank()) {
+        val blocks = SrtBlockCodec.parseBlocks(raw)
+        if (blocks.isEmpty()) {
             return@withContext AiTranslationResult(
                 ok = false,
                 translatedFile = null,
-                isPlaceholder = true,
-                notice = firebaseRequiredNotice(appLang)
+                isPlaceholder = false,
+                notice = tr(appLang, "ملف الترجمة فارغ أو غير صالح", "Fichier de sous-titres invalide", "Subtitle file is empty or invalid")
             )
         }
 
-        val langTag = when (targetLang) {
-            "ar" -> "AR"
-            "fr" -> "FR"
-            else -> "EN"
-        }
-        val headerTag = when (appLang) {
-            "fr" -> "[Aperçu IA ($langTag) — Firebase requis]"
-            "en" -> "[AI Placeholder ($langTag) — Firebase required]"
-            else -> "[معاينة ذكاء اصطناعي ($langTag) — يتطلب Firebase]"
-        }
+        val tl = SubtitleManager.normalizeLang(targetLang)
+        val client = clientProvider()
+        val translated = ArrayList<String>(blocks.size)
+        var failedBatches = 0
 
-        val blocks = raw.replace("\r\n", "\n").trim().split(Regex("\n{2,}"))
-        val out = StringBuilder()
-        var seq = 1
-        for (block in blocks) {
-            val lines = block.lines().map { it.trimEnd() }.filter { it.isNotBlank() }
-            if (lines.isEmpty()) continue
-            val tsIdx = lines.indexOfFirst { it.contains("-->") }
-            if (tsIdx < 0) continue
-            val timestamp = lines[tsIdx]
-            val bodyLines = lines.drop(tsIdx + 1)
-            if (bodyLines.isEmpty()) continue
-            out.append(seq++).append('\n')
-            out.append(timestamp).append('\n')
-            out.append(headerTag).append('\n')
-            for (l in bodyLines) {
-                out.append(l).append('\n')
+        for (start in blocks.indices step BATCH_SIZE) {
+            val end = minOf(start + BATCH_SIZE, blocks.size)
+            val batch = blocks.subList(start, end)
+            val joined = batch.joinToString(DELIM) { it.text.replace("\n", " | ") }
+            val resultTexts = translateBatchHttp(client, joined, tl, batch.size)
+            if (resultTexts != null && resultTexts.size == batch.size) {
+                for (t in resultTexts) {
+                    translated.add(t.replace(Regex("""\s*\|\s*"""), "\n").trim())
+                }
+            } else {
+                // Retry line-by-line within small batch if delimiter got shifted
+                val perLine = ArrayList<String>(batch.size)
+                var okAny = false
+                for (item in batch) {
+                    val single = translateSingleHttp(client, item.text, tl)
+                    if (!single.isNullOrBlank()) {
+                        perLine.add(single)
+                        okAny = true
+                    } else {
+                        perLine.add(item.text)
+                    }
+                }
+                if (!okAny) failedBatches++
+                translated.addAll(perLine)
             }
-            out.append('\n')
         }
 
-        val finalSrt = out.toString()
-        if (finalSrt.isBlank()) {
+        if (failedBatches > 0 && translated.indices.all { translated[it] == blocks[it].text }) {
             return@withContext AiTranslationResult(
                 ok = false,
                 translatedFile = null,
-                isPlaceholder = true,
-                notice = firebaseRequiredNotice(appLang)
+                isPlaceholder = false,
+                notice = tr(appLang, "تعذر الاتصال بخدمة الترجمة التلقائية", "Impossible de contacter le service de traduction", "Unable to reach auto-translate service")
             )
         }
 
+        val srtOut = SrtBlockCodec.buildSrt(blocks, translated)
         destFile.parentFile?.mkdirs()
-        destFile.writeText(finalSrt, Charsets.UTF_8)
-        AiTranslationResult(
-            ok = true,
-            translatedFile = destFile,
-            isPlaceholder = true,
-            notice = firebaseRequiredNotice(appLang)
-        )
+        destFile.writeText(srtOut, Charsets.UTF_8)
+
+        val notice = if (failedBatches == 0) {
+            tr(
+                appLang,
+                "تمت الترجمة التلقائية وحفظ الملف (${blocks.size} سطر) ✓",
+                "Traduction auto terminée (${blocks.size} lignes) ✓",
+                "Auto-translated & saved (${blocks.size} lines) ✓"
+            )
+        } else {
+            tr(
+                appLang,
+                "تمت الترجمة جزئياً (${blocks.size} سطر، تعذرت $failedBatches دفعة)",
+                "Traduction partielle (${blocks.size} lignes)",
+                "Partially translated (${blocks.size} lines)"
+            )
+        }
+        AiTranslationResult(ok = true, translatedFile = destFile, isPlaceholder = false, notice = notice)
     }
 
-    private fun firebaseRequiredNotice(appLang: String): String = when (appLang) {
-        "fr" -> "La traduction IA Gemini nécessite Firebase AI Logic (mode aperçu actif)."
-        "en" -> "Gemini AI translation requires Firebase AI Logic (placeholder preview active)."
-        else -> "ترجمة الذكاء الاصطناعي بـ Gemini تتطلب تفعيل Firebase AI Logic (تم إنشاء معاينة تجريبية)."
+    private fun translateBatchHttp(client: OkHttpClient, joinedText: String, targetLang: String, expectedCount: Int): List<String>? {
+        return try {
+            val encoded = URLEncoder.encode(joinedText, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$encoded"
+            val req = Request.Builder().url(url).header("User-Agent", SubtitleManager.DEFAULT_UA).build()
+            val body = client.newCall(req).execute().use { r ->
+                if (r.isSuccessful) r.body?.string() else {
+                    Log.w(TAG, "Free batch translate HTTP ${r.code}")
+                    null
+                }
+            } ?: return null
+            val full = parseGtxTranslation(body)
+            val parts = full.split(DELIM_SPLIT).map { it.trim() }
+            if (parts.size == expectedCount) parts else null
+        } catch (t: Throwable) {
+            Log.w(TAG, "Free batch translate error: ${t.javaClass.simpleName}")
+            null
+        }
+    }
+
+    private fun translateSingleHttp(client: OkHttpClient, text: String, targetLang: String): String? {
+        return try {
+            val encoded = URLEncoder.encode(text, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$encoded"
+            val req = Request.Builder().url(url).header("User-Agent", SubtitleManager.DEFAULT_UA).build()
+            val body = client.newCall(req).execute().use { r ->
+                if (r.isSuccessful) r.body?.string() else null
+            } ?: return null
+            parseGtxTranslation(body).trim().takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun parseGtxTranslation(jsonBody: String): String {
+        val root = JSONArray(jsonBody)
+        val segs = root.optJSONArray(0) ?: return ""
+        val sb = StringBuilder()
+        for (i in 0 until segs.length()) {
+            val seg = segs.optJSONArray(i) ?: continue
+            sb.append(seg.optString(0, ""))
+        }
+        return sb.toString()
+    }
+
+    private fun tr(appLang: String, ar: String, fr: String, en: String): String = when (appLang) {
+        "fr" -> fr
+        "en" -> en
+        else -> ar
+    }
+}
+
+/**
+ * Optional Gemini Free Tier subtitle translator using the user's own API key from Settings.
+ * Strictly preserves SRT block numbering and timestamps; falls back to free batch translator if needed.
+ */
+class GeminiSubtitleTranslator(
+    private val apiKey: String,
+    private val clientProvider: () -> OkHttpClient
+) : AiSubtitleTranslator {
+    companion object {
+        private const val TAG = "OEMixyGeminiTrans"
+        private const val BATCH_SIZE = 28
+    }
+
+    override suspend fun translateSrt(
+        sourceSrtFile: File,
+        targetLang: String,
+        destFile: File,
+        appLang: String
+    ): AiTranslationResult = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isBlank()) {
+            return@withContext AiTranslationResult(false, null, false, "Gemini API key missing")
+        }
+        val raw = runCatching { sourceSrtFile.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+        val blocks = SrtBlockCodec.parseBlocks(raw)
+        if (blocks.isEmpty()) {
+            return@withContext AiTranslationResult(false, null, false, "Invalid subtitle file")
+        }
+
+        val langName = when (SubtitleManager.normalizeLang(targetLang)) {
+            "ar" -> "natural Arabic (Modern Standard Arabic suitable for movies)"
+            "fr" -> "natural French"
+            else -> "natural English"
+        }
+
+        val client = clientProvider()
+        val translated = ArrayList<String>(blocks.size)
+        var okBatches = 0
+
+        for (start in blocks.indices step BATCH_SIZE) {
+            val end = minOf(start + BATCH_SIZE, blocks.size)
+            val batch = blocks.subList(start, end)
+            val inputArr = JSONArray()
+            for (b in batch) inputArr.put(b.text)
+
+            val prompt = "Translate each subtitle entry in the following JSON array into $langName. " +
+                "Return ONLY a valid JSON array of strings with the exact same length (${batch.size}) and order. " +
+                "Preserve line breaks inside entries. Do not add markdown fences or explanations.\n\n$inputArr"
+
+            val reqJson = JSONObject().apply {
+                put("contents", JSONArray().put(
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                ))
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.2)
+                    put("responseMimeType", "application/json")
+                })
+            }
+
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${URLEncoder.encode(cleanKey, "UTF-8")}"
+            val req = Request.Builder()
+                .url(url)
+                .post(reqJson.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            val batchResult = runCatching {
+                client.newCall(req).execute().use { r ->
+                    val respText = r.body?.string().orEmpty()
+                    if (!r.isSuccessful) {
+                        Log.w(TAG, "Gemini HTTP ${r.code}: ${respText.take(200)}")
+                        return@use null
+                    }
+                    val text = JSONObject(respText)
+                        .optJSONArray("candidates")?.optJSONObject(0)
+                        ?.optJSONObject("content")?.optJSONArray("parts")
+                        ?.optJSONObject(0)?.optString("text", "")?.trim().orEmpty()
+                    val cleaned = text.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                    val arr = JSONArray(cleaned)
+                    if (arr.length() != batch.size) return@use null
+                    List(arr.length()) { i -> arr.optString(i, batch[i].text) }
+                }
+            }.getOrNull()
+
+            if (batchResult != null) {
+                okBatches++
+                translated.addAll(batchResult)
+            } else {
+                // Abort Gemini if first batch fails (e.g., invalid key/quota) so caller falls back cleanly
+                if (okBatches == 0) {
+                    return@withContext AiTranslationResult(false, null, false, "Gemini failed")
+                }
+                translated.addAll(batch.map { it.text })
+            }
+        }
+
+        val srtOut = SrtBlockCodec.buildSrt(blocks, translated)
+        destFile.parentFile?.mkdirs()
+        destFile.writeText(srtOut, Charsets.UTF_8)
+        val okMsg = when (appLang) {
+            "fr" -> "Traduit avec Gemini AI (${blocks.size} lignes) ✓"
+            "en" -> "Translated with Gemini AI (${blocks.size} lines) ✓"
+            else -> "تمت الترجمة بواسطة Gemini AI (${blocks.size} سطر) ✓"
+        }
+        AiTranslationResult(ok = true, translatedFile = destFile, isPlaceholder = false, notice = okMsg)
     }
 }
 
 object SubtitleManager {
+    private const val TAG = "OEMixySubtitles"
     private const val PREFS_SUBS = "oemixy_subtitle_prefs"
     private const val KEY_STYLE_JSON = "subtitle_style_json"
-    private const val KEY_PROVIDERS_JSON = "subtitle_providers_json"
-    private const val DEFAULT_UA =
+    private const val KEY_LEGACY_PROVIDERS_JSON = "subtitle_providers_json"
+    private const val SECURE_KEY_PROVIDERS_JSON = "subtitle_providers_v2"
+    internal const val DEFAULT_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    val aiTranslator: AiSubtitleTranslator = PlaceholderAiSubtitleTranslator()
+    private val sharedClient: OkHttpClient by lazy {
+        val jar = object : CookieJar {
+            private val cm = runCatching { CookieManager.getInstance() }.getOrNull()
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                val u = url.toString()
+                for (c in cookies) cm?.setCookie(u, "${c.name}=${c.value}; path=${c.path}")
+            }
+
+            override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                val raw = runCatching { cm?.getCookie(url.toString()) }.getOrNull().orEmpty()
+                if (raw.isBlank()) return emptyList()
+                return raw.split(";").mapNotNull { p ->
+                    val idx = p.indexOf('=')
+                    if (idx <= 0) return@mapNotNull null
+                    Cookie.Builder()
+                        .name(p.substring(0, idx).trim())
+                        .value(p.substring(idx + 1).trim())
+                        .domain(url.host)
+                        .path("/")
+                        .build()
+                }
+            }
+        }
+        OkHttpClient.Builder()
+            .cookieJar(jar)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val defaultFreeTranslator = BatchFreeSubtitleTranslator { sharedClient }
 
     fun getStyleConfig(context: Context): SubtitleStyleConfig {
         val raw = context.getSharedPreferences(PREFS_SUBS, Context.MODE_PRIVATE).getString(KEY_STYLE_JSON, null)
@@ -328,15 +596,59 @@ object SubtitleManager {
     }
 
     fun getProvidersConfig(context: Context): SubtitleProvidersConfig {
-        val raw = context.getSharedPreferences(PREFS_SUBS, Context.MODE_PRIVATE).getString(KEY_PROVIDERS_JSON, null)
-        return SubtitleProvidersConfig.fromJson(raw)
+        val secureRaw = SecureCredentialStore.getSecret(context, SECURE_KEY_PROVIDERS_JSON)
+        if (!secureRaw.isNullOrBlank()) {
+            return SubtitleProvidersConfig.fromJson(secureRaw)
+        }
+        // One-time migration from legacy plaintext SharedPreferences -> Android Keystore
+        val prefs = context.getSharedPreferences(PREFS_SUBS, Context.MODE_PRIVATE)
+        val legacyRaw = prefs.getString(KEY_LEGACY_PROVIDERS_JSON, null)
+        if (!legacyRaw.isNullOrBlank()) {
+            val migrated = SubtitleProvidersConfig.fromJson(legacyRaw)
+            if (SecureCredentialStore.putSecret(context, SECURE_KEY_PROVIDERS_JSON, migrated.toJson().toString())) {
+                prefs.edit().remove(KEY_LEGACY_PROVIDERS_JSON).apply()
+            }
+            return migrated
+        }
+        return SubtitleProvidersConfig()
     }
 
     fun saveProvidersConfig(context: Context, config: SubtitleProvidersConfig) {
-        context.getSharedPreferences(PREFS_SUBS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_PROVIDERS_JSON, config.toJson().toString())
-            .apply()
+        val ok = SecureCredentialStore.putSecret(context, SECURE_KEY_PROVIDERS_JSON, config.toJson().toString())
+        if (ok) {
+            context.getSharedPreferences(PREFS_SUBS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_LEGACY_PROVIDERS_JSON)
+                .apply()
+        } else {
+            Log.e(TAG, "Refused to persist credentials in plaintext because Keystore encryption failed.")
+        }
+    }
+
+    /**
+     * Auto-translate any local SRT/VTT file to Arabic (or targetLang) and save as *_ar.srt.
+     * Uses user-entered Gemini API key first when present; falls back cleanly to free batch translator.
+     */
+    suspend fun autoTranslateToArabic(
+        context: Context,
+        sourceSrtFile: File,
+        appLang: String = "ar",
+        targetLang: String = "ar"
+    ): AiTranslationResult {
+        val subDir = File(context.cacheDir, "subtitles").apply { mkdirs() }
+        val cleanTag = normalizeLang(targetLang)
+        val baseName = sourceSrtFile.nameWithoutExtension.replace(Regex("_[a-z]{2}$"), "")
+        val destFile = File(subDir, "${baseName}_$cleanTag.srt")
+        val creds = getProvidersConfig(context)
+        val geminiKey = creds.ai.apiKey.trim()
+
+        if (creds.ai.enabled && geminiKey.isNotBlank()) {
+            val gemRes = GeminiSubtitleTranslator(geminiKey) { sharedClient }
+                .translateSrt(sourceSrtFile, cleanTag, destFile, appLang)
+            if (gemRes.ok) return gemRes
+            Log.w(TAG, "Gemini translation failed; falling back to free batch engine.")
+        }
+        return defaultFreeTranslator.translateSrt(sourceSrtFile, cleanTag, destFile, appLang)
     }
 
     fun getFontTypeface(context: Context, fontId: String): Typeface {
@@ -479,7 +791,6 @@ object SubtitleManager {
             .replace(Regex("[•|\\[\\]()]+"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
-        // If mixed Arabic label + English movie title (e.g. "الرعب Daniel Isn't Real"), prefer the Latin title for IMDb/OpenSubtitles matching
         val latinParts = Regex("[A-Za-z][A-Za-z0-9'’:&.\\- ]{2,}").findAll(cleaned)
             .map { it.value.trim() }
             .filter { it.length >= 2 }
@@ -493,7 +804,8 @@ object SubtitleManager {
     }
 
     fun parseCueFile(file: File): List<TimedSubtitleCue> {
-        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+        val rawBytes = runCatching { file.readBytes() }.getOrNull() ?: return emptyList()
+        val raw = decodeSubtitleText(rawBytes)
         if (raw.isBlank()) return emptyList()
         val normalized = raw
             .removePrefix("\uFEFF")
@@ -585,49 +897,6 @@ object SubtitleManager {
         else -> "English (EN)"
     }
 
-    private fun buildClient(): OkHttpClient {
-        val trustAll = arrayOf<TrustManager>(
-            @SuppressLint("CustomX509TrustManager")
-            object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            }
-        )
-        val ssl = SSLContext.getInstance("TLS").apply { init(null, trustAll, SecureRandom()) }
-        val jar = object : CookieJar {
-            private val cm = runCatching { CookieManager.getInstance() }.getOrNull()
-            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                val u = url.toString()
-                for (c in cookies) cm?.setCookie(u, "${c.name}=${c.value}; path=${c.path}")
-            }
-
-            override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                val raw = runCatching { cm?.getCookie(url.toString()) }.getOrNull().orEmpty()
-                if (raw.isBlank()) return emptyList()
-                return raw.split(";").mapNotNull { p ->
-                    val idx = p.indexOf('=')
-                    if (idx <= 0) return@mapNotNull null
-                    Cookie.Builder()
-                        .name(p.substring(0, idx).trim())
-                        .value(p.substring(idx + 1).trim())
-                        .domain(url.host)
-                        .path("/")
-                        .build()
-                }
-            }
-        }
-        return OkHttpClient.Builder()
-            .sslSocketFactory(ssl.socketFactory, trustAll[0] as X509TrustManager)
-            .hostnameVerifier { _, _ -> true }
-            .cookieJar(jar)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .build()
-    }
-
     suspend fun searchAllEnabledProviders(
         context: Context,
         mediaTitle: String
@@ -663,9 +932,10 @@ object SubtitleManager {
         }
 
         val creds = getProvidersConfig(context)
-        val client = buildClient()
+        val client = sharedClient
         val subCacheDir = File(context.cacheDir, "subtitles").apply { mkdirs() }
         val imdbPair = resolveImdbId(client, cleanName, preferSeries = qInfo.episode != null)
+        val isSeries = (imdbPair?.second == "series") || qInfo.episode != null
 
         val notes = java.util.Collections.synchronizedList(mutableListOf<String>())
         val results = mutableListOf<SubtitleCandidate>()
@@ -673,38 +943,50 @@ object SubtitleManager {
         coroutineScope {
             val jobs = listOf(
                 async {
-                    if (creds.opensubtitles.enabled) {
-                        searchOpenSubtitles(
-                            client, cleanName, imdbPair, qInfo.season, qInfo.episode,
-                            normTarget, appLang, creds.opensubtitles, subCacheDir, notes
-                        )
-                    } else {
-                        notes.add("OpenSubtitles: معطّل من الإعدادات")
-                        emptyList()
-                    }
-                },
-                async {
                     if (creds.subdl.enabled) {
                         searchSubDl(
-                            client, cleanName, imdbPair?.first.orEmpty(), qInfo.season, qInfo.episode,
-                            normTarget, appLang, creds.subdl, subCacheDir, notes
+                            client, cleanName, imdbPair?.first.orEmpty(), isSeries,
+                            qInfo.season, qInfo.episode, normTarget, appLang, creds.subdl, notes
                         )
-                    } else {
-                        notes.add("SubDL: معطّل من الإعدادات")
-                        emptyList()
-                    }
+                    } else emptyList()
                 },
                 async {
-                    if (creds.podnapisi.enabled) {
-                        searchPodnapisi(client, cleanName, qInfo.season, qInfo.episode, normTarget, appLang, notes)
-                    } else {
-                        notes.add("Podnapisi: معطّل من الإعدادات")
-                        emptyList()
-                    }
+                    if (creds.opensubtitlesCom.enabled) {
+                        searchOpenSubtitlesCom(
+                            client, cleanName, imdbPair, qInfo.season, qInfo.episode,
+                            normTarget, appLang, creds.opensubtitlesCom, subCacheDir, notes
+                        )
+                    } else emptyList()
+                },
+                async {
+                    if (creds.opensubtitlesOrg.enabled) {
+                        searchOpenSubtitlesOrg(
+                            client, cleanName, imdbPair, qInfo.season, qInfo.episode,
+                            normTarget, appLang, creds.opensubtitlesOrg, notes
+                        )
+                    } else emptyList()
+                },
+                async {
+                    if (creds.subsource.enabled) {
+                        searchSubsource(
+                            client, cleanName, qInfo.season, qInfo.episode,
+                            normTarget, appLang, creds.subsource, notes
+                        )
+                    } else emptyList()
                 },
                 async {
                     if (creds.subscene.enabled) {
-                        searchSubscene(client, cleanName, normTarget, appLang)
+                        searchSubscene(
+                            client, cleanName, normTarget, appLang, creds.subscene, notes
+                        )
+                    } else emptyList()
+                },
+                async {
+                    if (creds.addic7ed.enabled) {
+                        searchAddic7ed(
+                            client, cleanName, qInfo.season, qInfo.episode,
+                            normTarget, appLang, creds.addic7ed, notes
+                        )
                     } else emptyList()
                 }
             )
@@ -719,10 +1001,13 @@ object SubtitleManager {
             compareBy<SubtitleCandidate> { if (it.langCode == normTarget) 0 else 1 }
                 .thenBy {
                     when (it.provider) {
-                        "opensubtitles" -> 0
-                        "subdl" -> 1
-                        "podnapisi" -> 2
-                        else -> 3
+                        "subdl" -> 0
+                        "opensubtitles_com" -> 1
+                        "opensubtitles_org" -> 2
+                        "subsource" -> 3
+                        "subscene" -> 4
+                        "addic7ed" -> 5
+                        else -> 6
                     }
                 }
         )
@@ -753,62 +1038,81 @@ object SubtitleManager {
             return@withContext candidate.localUri
         }
 
-        val client = buildClient()
-        val creds = getProvidersConfig(context)
-
-        // Subscene detail page requires extracting the actual /subtitles/download/... link first
-        val actualDlUrl = if (candidate.provider == "subscene" && !candidate.remoteUrl.contains("/download")) {
-            extractSubsceneDownloadUrl(client, candidate.remoteUrl) ?: candidate.remoteUrl
-        } else if (candidate.provider == "opensubtitles" && candidate.remoteUrl.startsWith("os_file_id:")) {
-            val fileId = candidate.remoteUrl.removePrefix("os_file_id:").toLongOrNull() ?: 0L
-            fetchOpenSubtitlesDownloadUrl(client, fileId, creds.opensubtitles) ?: return@withContext null
-        } else {
-            candidate.remoteUrl
+        val client = sharedClient
+        val (actualDlUrl, refererHeader) = when (candidate.provider) {
+            "subscene" -> {
+                val dl = if (!candidate.remoteUrl.contains("/download")) {
+                    extractSubsceneDownloadUrl(client, candidate.remoteUrl) ?: candidate.remoteUrl
+                } else candidate.remoteUrl
+                dl to "https://sub-scene.com/"
+            }
+            "addic7ed" -> candidate.remoteUrl to "https://www.addic7ed.com/"
+            "subsource" -> candidate.remoteUrl to "https://subsource.net/"
+            "subdl" -> candidate.remoteUrl to "https://subdl.com/"
+            "opensubtitles_org" -> candidate.remoteUrl to "https://www.opensubtitles.org/"
+            else -> candidate.remoteUrl to candidate.remoteUrl
         }
 
         val req = Request.Builder()
             .url(actualDlUrl)
             .header("User-Agent", DEFAULT_UA)
-            .header("Referer", actualDlUrl)
+            .header("Referer", refererHeader)
             .build()
 
         val bytes = runCatching {
             client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.bytes() else null
+                if (!resp.isSuccessful) {
+                    Log.d(TAG, "Download failed [${candidate.provider}] HTTP ${resp.code}")
+                    null
+                } else resp.body?.bytes()
             }
         }.getOrNull() ?: return@withContext null
 
-        if (extractSrtFromBytes(bytes, destFile)) {
+        if (extractSrtFromBytes(bytes, destFile, candidate.langCode)) {
             candidate.localUri = Uri.fromFile(destFile)
             return@withContext candidate.localUri
         }
         null
     }
 
-    private fun extractSrtFromBytes(bytes: ByteArray, destFile: File): Boolean {
+    private fun extractSrtFromBytes(bytes: ByteArray, destFile: File, preferredLang: String = "ar"): Boolean {
         if (bytes.size < 12) return false
         return runCatching {
-            // 1. Check ZIP header: PK\x03\x04
+            // 1. ZIP archive: pick the best matching .srt/.vtt/.ass file
             if (bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()) {
+                var bestName = ""
+                var bestBytes: ByteArray? = null
+                var bestScore = -1
                 ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
                     var entry = zis.nextEntry
                     while (entry != null) {
                         val nm = entry.name.lowercase()
                         if (!entry.isDirectory && (nm.endsWith(".srt") || nm.endsWith(".vtt") || nm.endsWith(".ass"))) {
                             val raw = zis.readBytes()
-                            val text = decodeSubtitleText(raw)
-                            if (text.isNotBlank()) {
-                                destFile.writeText(text, Charsets.UTF_8)
-                                return@runCatching true
+                            var score = raw.size / 1024
+                            if (nm.endsWith(".srt")) score += 500
+                            if (nm.endsWith(".vtt")) score += 250
+                            if (nm.contains(preferredLang) || (preferredLang == "ar" && nm.contains("arab"))) score += 1000
+                            if (score > bestScore && raw.size > 40) {
+                                bestScore = score
+                                bestName = nm
+                                bestBytes = raw
                             }
                         }
                         entry = zis.nextEntry
                     }
                 }
+                val chosen = bestBytes ?: return@runCatching false
+                val text = decodeSubtitleText(chosen)
+                if (text.isNotBlank()) {
+                    Log.d(TAG, "Extracted subtitle from ZIP: $bestName (${chosen.size}B)")
+                    destFile.writeText(text, Charsets.UTF_8)
+                    return@runCatching true
+                }
                 return@runCatching false
             }
 
-            // 2. Check GZIP header: \x1F\x8B
+            // 2. GZIP stream
             if (bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()) {
                 val raw = GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
                 val text = decodeSubtitleText(raw)
@@ -819,7 +1123,7 @@ object SubtitleManager {
                 return@runCatching false
             }
 
-            // 3. Plain SRT/VTT bytes (skip HTML error pages)
+            // 3. Plain SRT/VTT (skip HTML error pages)
             val text = decodeSubtitleText(bytes)
             if (text.contains("<html", true) || text.contains("<!doctype", true)) {
                 return@runCatching false
@@ -832,15 +1136,50 @@ object SubtitleManager {
         }.getOrDefault(false)
     }
 
-    private fun decodeSubtitleText(raw: ByteArray): String {
-        val utf8 = String(raw, Charsets.UTF_8)
-        // Heuristic: if replacement char appears heavily, decode using Windows-1256 (common for Arabic SRT)
-        if (utf8.count { it == '\uFFFD' } > 3) {
-            return runCatching {
-                String(raw, Charset.forName("windows-1256"))
-            }.getOrDefault(utf8)
+    /**
+     * Detects BOM (UTF-8 / UTF-16LE / UTF-16BE), tries strict UTF-8 decoding,
+     * and otherwise compares Windows-1256 vs ISO-8859-1 using Arabic character ratio.
+     */
+    internal fun decodeSubtitleText(raw: ByteArray): String {
+        if (raw.isEmpty()) return ""
+        // 1. Check BOM headers
+        if (raw.size >= 3 &&
+            raw[0] == 0xEF.toByte() && raw[1] == 0xBB.toByte() && raw[2] == 0xBF.toByte()
+        ) {
+            return String(raw, 3, raw.size - 3, Charsets.UTF_8)
         }
-        return utf8.removePrefix("\uFEFF")
+        if (raw.size >= 2 && raw[0] == 0xFF.toByte() && raw[1] == 0xFE.toByte()) {
+            return String(raw, 2, raw.size - 2, Charsets.UTF_16LE)
+        }
+        if (raw.size >= 2 && raw[0] == 0xFE.toByte() && raw[1] == 0xFF.toByte()) {
+            return String(raw, 2, raw.size - 2, Charsets.UTF_16BE)
+        }
+
+        // 2. Strict UTF-8 check
+        val strictUtf8 = runCatching {
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            decoder.decode(ByteBuffer.wrap(raw)).toString()
+        }.getOrNull()
+        if (strictUtf8 != null) {
+            return strictUtf8.removePrefix("\uFEFF")
+        }
+
+        // 3. Fallback: score Windows-1256 vs ISO-8859-1 by Arabic character density & control chars
+        val win1256 = runCatching { String(raw, Charset.forName("windows-1256")) }.getOrDefault("")
+        val latin1 = runCatching { String(raw, Charsets.ISO_8859_1) }.getOrDefault("")
+        val arabicChars = win1256.count { it in '\u0600'..'\u06FF' }
+        val win1256Ctrl = win1256.count { it == '\uFFFD' || (it.code in 0x80..0x9F) }
+        val latinHighJunk = latin1.count { it.code in 0xC0..0xFF }
+
+        return if (arabicChars > 10 && arabicChars * 2 >= latinHighJunk && win1256Ctrl < 10) {
+            win1256.removePrefix("\uFEFF")
+        } else if (win1256.count { it == '\uFFFD' } < latin1.count { it == '\uFFFD' }) {
+            win1256.removePrefix("\uFEFF")
+        } else {
+            latin1.removePrefix("\uFEFF")
+        }
     }
 
     private fun resolveImdbId(client: OkHttpClient, cleanName: String, preferSeries: Boolean = false): Pair<String, String>? {
@@ -863,7 +1202,82 @@ object SubtitleManager {
         return null
     }
 
-    private fun searchOpenSubtitles(
+    private fun searchSubDl(
+        client: OkHttpClient,
+        cleanName: String,
+        imdbId: String,
+        isSeries: Boolean,
+        season: Int?,
+        episode: Int?,
+        targetLang: String,
+        appLang: String,
+        cred: ProviderCredential,
+        notes: MutableList<String>
+    ): List<SubtitleCandidate> {
+        if (cred.apiKey.isBlank()) {
+            notes.add("SubDL: يتطلب إدخال API Key في الإعدادات")
+            return emptyList()
+        }
+        val out = mutableListOf<SubtitleCandidate>()
+        runCatching {
+            val q = URLEncoder.encode(cleanName, "UTF-8")
+            val apiKey = URLEncoder.encode(cred.apiKey.trim(), "UTF-8")
+            val queryParam = if (imdbId.startsWith("tt")) "imdb_id=$imdbId" else "film_name=$q"
+            val typeParam = if (isSeries) "&type=tv" else "&type=movie"
+            val epParams = buildString {
+                if (season != null) append("&season_number=$season")
+                if (episode != null) append("&episode_number=$episode")
+            }
+            val langUpper = targetLang.uppercase()
+            val url = "https://api.subdl.com/api/v1/subtitles?api_key=$apiKey&$queryParam$typeParam$epParams&languages=$langUpper&subs_per_page=15"
+            val req = Request.Builder().url(url).header("User-Agent", DEFAULT_UA).build()
+            val (code, body) = client.newCall(req).execute().use { r ->
+                r.code to r.body?.string().orEmpty()
+            }
+            Log.d(TAG, "SubDL HTTP $code | body=${body.take(300)}")
+
+            if (code !in 200..299 || body.isBlank()) {
+                notes.add("SubDL: HTTP $code")
+                return@runCatching
+            }
+            val rootJson = JSONObject(body)
+            if (!rootJson.optBoolean("status", true)) {
+                val msg = rootJson.optString("error", rootJson.optString("message", "")).ifBlank { "تحقق من API Key" }
+                notes.add("SubDL: $msg")
+                return@runCatching
+            }
+            val arr = rootJson.optJSONArray("subtitles") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                if (out.size >= 12) break
+                val obj = arr.optJSONObject(i) ?: continue
+                val lang = normalizeLang(obj.optString("lang", obj.optString("language", targetLang)))
+                if (lang != targetLang) continue
+                val dlPath = obj.optString("url", "").trim()
+                if (dlPath.isBlank()) continue
+                val dlUrl = if (dlPath.startsWith("http")) dlPath else "https://dl.subdl.com$dlPath"
+                val rel = obj.optString("release_name", obj.optString("name", "")).trim().ifBlank { cleanName }
+                out.add(
+                    SubtitleCandidate(
+                        id = "subdl_${lang}_${i}_${dlUrl.hashCode()}",
+                        provider = "subdl",
+                        providerDisplay = "SubDL",
+                        langCode = lang,
+                        label = "$rel • ${shortLangName(lang, appLang)}",
+                        remoteUrl = dlUrl,
+                        releaseName = rel,
+                        langDisplay = shortLangName(lang, appLang)
+                    )
+                )
+            }
+            if (out.isEmpty()) notes.add("SubDL: لا توجد نتائج لـ $langUpper")
+        }.onFailure { err ->
+            Log.w(TAG, "SubDL error: ${err.javaClass.simpleName}")
+            notes.add("SubDL: تعذر الاتصال")
+        }
+        return out
+    }
+
+    private fun searchOpenSubtitlesCom(
         client: OkHttpClient,
         cleanName: String,
         imdbPair: Pair<String, String>?,
@@ -876,71 +1290,26 @@ object SubtitleManager {
         notes: MutableList<String>
     ): List<SubtitleCandidate> {
         val out = mutableListOf<SubtitleCandidate>()
-        val langsCsv = "$targetLang,ar,fr,en".split(",").distinct().joinToString(",")
-
-        // Official REST v1 if user entered an API key
-        if (cred.apiKey.isNotBlank()) {
+        // Attempt web session login if username/password provided (no API key used)
+        if (cred.username.isNotBlank() && cred.password.isNotBlank()) {
             runCatching {
-                val q = URLEncoder.encode(cleanName, "UTF-8")
-                val base = if (imdbPair != null) {
-                    "https://api.opensubtitles.com/api/v1/subtitles?imdb_id=${imdbPair.first.removePrefix("tt")}&languages=$targetLang"
-                } else {
-                    "https://api.opensubtitles.com/api/v1/subtitles?query=$q&languages=$targetLang"
-                }
-                val epParams = buildString {
-                    if (season != null && episode != null) {
-                        append("&season_number=$season&episode_number=$episode")
-                    }
-                }
-                val url = base + epParams
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Api-Key", cred.apiKey.trim())
-                    .header("User-Agent", "OEMixy v11")
-                    .header("Accept", "application/json")
+                val form = FormBody.Builder()
+                    .add("user[email]", cred.username.trim())
+                    .add("user[password]", cred.password)
                     .build()
-                val respPair = client.newCall(req).execute().use { r ->
-                    r.code to r.body?.string().orEmpty()
+                val req = Request.Builder()
+                    .url("https://www.opensubtitles.com/en/users/sign_in")
+                    .post(form)
+                    .header("User-Agent", DEFAULT_UA)
+                    .header("Referer", "https://www.opensubtitles.com/en/users/sign_in")
+                    .build()
+                client.newCall(req).execute().use { r ->
+                    Log.d(TAG, "OpenSubtitles.com web login HTTP ${r.code}")
                 }
-                if (respPair.first in 200..299 && respPair.second.isNotBlank()) {
-                    val data = JSONObject(respPair.second).optJSONArray("data") ?: JSONArray()
-                    for (i in 0 until data.length()) {
-                        if (out.size >= 10) break
-                        val attr = data.optJSONObject(i)?.optJSONObject("attributes") ?: continue
-                        val lang = normalizeLang(attr.optString("language", targetLang))
-                        val fileObj = attr.optJSONArray("files")?.optJSONObject(0)
-                        val fileId = fileObj?.optLong("file_id", 0L) ?: 0L
-                        if (fileId > 0L) {
-                            val rawFileName = fileObj?.optString("file_name", "").orEmpty().trim()
-                            val rel = attr.optString("release", "").trim().ifBlank { rawFileName }.ifBlank { cleanName }
-                            out.add(
-                                SubtitleCandidate(
-                                    id = "os_api_${fileId}",
-                                    provider = "opensubtitles",
-                                    providerDisplay = "OpenSubtitles",
-                                    langCode = lang,
-                                    label = "$rel • ${shortLangName(lang, appLang)}",
-                                    remoteUrl = "os_file_id:$fileId",
-                                    releaseName = rel,
-                                    langDisplay = shortLangName(lang, appLang)
-                                )
-                            )
-                        }
-                    }
-                } else if (respPair.first == 401 || respPair.first == 403) {
-                    notes.add("OpenSubtitles: مفتاح API أو بيانات الدخول غير صالحة (${respPair.first})")
-                } else if (respPair.first == 429) {
-                    notes.add("OpenSubtitles: تم تجاوز حد الطلبات مؤقتاً (429)")
-                } else if (respPair.first >= 400) {
-                    notes.add("OpenSubtitles: خطأ من الخادم (${respPair.first})")
-                }
-            }.onFailure {
-                notes.add("OpenSubtitles: تعذر الاتصال بالخادم")
             }
         }
-
-        // OpenSubtitles v3 Stremio bridge fallback / free results
-        if (out.isEmpty() && imdbPair != null) {
+        // Public Stremio v3 bridge works reliably without requiring an API key
+        if (imdbPair != null) {
             runCatching {
                 val (imdbId, mediaType) = imdbPair
                 val idPath = if (mediaType == "series" && season != null && episode != null) {
@@ -961,23 +1330,19 @@ object SubtitleManager {
                 }
                 var added = 0
                 for (i in 0 until arr.length()) {
-                    if (added >= 8) break
+                    if (added >= 10) break
                     val obj = arr.optJSONObject(i) ?: continue
                     val l = obj.optString("lang", "").lowercase()
                     if (l in targetIso3) {
                         val dlUrl = obj.optString("url", "").trim()
                         if (dlUrl.startsWith("http")) {
                             val rawTitle = obj.optString("SubFileName", obj.optString("id", "")).trim()
-                            val rel = if (rawTitle.length > 3 && !rawTitle.all { it.isDigit() }) {
-                                rawTitle
-                            } else {
-                                "$cleanName (${if (season != null && episode != null) "S${season}E${episode} " else ""}#${added + 1})"
-                            }
+                            val rel = if (rawTitle.length > 3 && !rawTitle.all { it.isDigit() }) rawTitle else "$cleanName #${added + 1}"
                             out.add(
                                 SubtitleCandidate(
-                                    id = "os_v3_${imdbId}_${targetLang}_$added",
-                                    provider = "opensubtitles",
-                                    providerDisplay = "OpenSubtitles",
+                                    id = "os_com_${imdbId}_${targetLang}_$added",
+                                    provider = "opensubtitles_com",
+                                    providerDisplay = "OpenSubtitles.com",
                                     langCode = targetLang,
                                     label = "$rel • ${shortLangName(targetLang, appLang)}",
                                     remoteUrl = dlUrl,
@@ -989,195 +1354,219 @@ object SubtitleManager {
                         }
                     }
                 }
-                // Keep backup language cache only if no targetLang found in OpenSubtitles at all
-                if (added == 0 && cred.apiKey.isBlank()) {
-                    for (langIso in langsCsv.split(",")) {
-                        if (langIso == targetLang) continue
-                        for (i in 0 until arr.length()) {
-                            val obj = arr.optJSONObject(i) ?: continue
-                            if (normalizeLang(obj.optString("lang", "")) == langIso) {
-                                val dlUrl = obj.optString("url", "").trim()
-                                if (dlUrl.startsWith("http")) {
-                                    val localFile = File(subCacheDir, "sub_os_${imdbId}_$langIso.srt")
-                                    out.add(
-                                        SubtitleCandidate(
-                                            id = "os_${imdbId}_$langIso",
-                                            provider = "opensubtitles",
-                                            providerDisplay = "OpenSubtitles",
-                                            langCode = langIso,
-                                            label = "$cleanName • ${shortLangName(langIso, appLang)}",
-                                            remoteUrl = dlUrl,
-                                            localUri = if (localFile.exists() && localFile.length() > 25) Uri.fromFile(localFile) else null,
-                                            releaseName = "$cleanName (${langIso.uppercase()})",
-                                            langDisplay = shortLangName(langIso, appLang)
-                                        )
+                // Keep English fallback cached silently if targetLang has 0 hits (handy for Auto-Translate → AR!)
+                if (added == 0 && targetLang != "en") {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val l = obj.optString("lang", "").lowercase()
+                        if (l == "eng" || l == "en") {
+                            val dlUrl = obj.optString("url", "").trim()
+                            if (dlUrl.startsWith("http")) {
+                                val localFile = File(subCacheDir, "sub_oscom_${imdbId}_en.srt")
+                                out.add(
+                                    SubtitleCandidate(
+                                        id = "os_com_${imdbId}_en_fb",
+                                        provider = "opensubtitles_com",
+                                        providerDisplay = "OpenSubtitles.com",
+                                        langCode = "en",
+                                        label = "$cleanName • ${shortLangName("en", appLang)}",
+                                        remoteUrl = dlUrl,
+                                        localUri = if (localFile.exists() && localFile.length() > 25) Uri.fromFile(localFile) else null,
+                                        releaseName = "$cleanName (EN)",
+                                        langDisplay = shortLangName("en", appLang)
                                     )
-                                    break
-                                }
+                                )
+                                break
                             }
                         }
                     }
                 }
             }
         }
-        if (out.none { it.langCode == targetLang } && cred.apiKey.isBlank()) {
-            notes.add("OpenSubtitles: لا توجد نتائج لـ $targetLang (يُنصح بإدخال API Key)")
+        if (out.none { it.langCode == targetLang }) {
+            notes.add("OpenSubtitles.com: لا توجد نتائج لـ ${targetLang.uppercase()}")
         }
         return out
     }
 
-    private fun fetchOpenSubtitlesDownloadUrl(
-        client: OkHttpClient,
-        fileId: Long,
-        cred: ProviderCredential
-    ): String? {
-        if (fileId <= 0L || cred.apiKey.isBlank()) return null
-        return runCatching {
-            var bearer = ""
-            if (cred.username.isNotBlank() && cred.password.isNotBlank()) {
-                val loginJson = JSONObject().apply {
-                    put("username", cred.username.trim())
-                    put("password", cred.password)
-                }.toString().toRequestBody("application/json".toMediaType())
-                val lReq = Request.Builder()
-                    .url("https://api.opensubtitles.com/api/v1/login")
-                    .post(loginJson)
-                    .header("Api-Key", cred.apiKey.trim())
-                    .header("User-Agent", "OEMixy v11")
-                    .header("Accept", "application/json")
-                    .build()
-                val lBody = client.newCall(lReq).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-                bearer = JSONObject(lBody ?: "{}").optString("token", "")
-            }
-
-            val dlBody = JSONObject().apply { put("file_id", fileId) }
-                .toString().toRequestBody("application/json".toMediaType())
-            val dReqBuilder = Request.Builder()
-                .url("https://api.opensubtitles.com/api/v1/download")
-                .post(dlBody)
-                .header("Api-Key", cred.apiKey.trim())
-                .header("User-Agent", "OEMixy v11")
-                .header("Accept", "application/json")
-            if (bearer.isNotBlank()) dReqBuilder.header("Authorization", "Bearer $bearer")
-
-            val dResp = client.newCall(dReqBuilder.build()).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-            JSONObject(dResp ?: "{}").optString("link", "").takeIf { it.startsWith("http") }
-        }.getOrNull()
-    }
-
-    private fun searchSubDl(
+    private fun searchOpenSubtitlesOrg(
         client: OkHttpClient,
         cleanName: String,
-        imdbId: String,
+        imdbPair: Pair<String, String>?,
         season: Int?,
         episode: Int?,
         targetLang: String,
         appLang: String,
         cred: ProviderCredential,
-        @Suppress("UNUSED_PARAMETER") subCacheDir: File,
         notes: MutableList<String>
     ): List<SubtitleCandidate> {
-        if (cred.apiKey.isBlank()) {
-            notes.add("SubDL: يتطلب إدخال مفتاح API Key في الإعدادات")
+        if (cred.username.isBlank() || cred.password.isBlank()) {
+            notes.add("OpenSubtitles.org: يتطلب اسم المستخدم وكلمة المرور")
             return emptyList()
         }
         val out = mutableListOf<SubtitleCandidate>()
         runCatching {
-            val q = URLEncoder.encode(cleanName, "UTF-8")
-            val apiKey = URLEncoder.encode(cred.apiKey.trim(), "UTF-8")
-            val queryParam = if (imdbId.startsWith("tt")) "imdb_id=$imdbId" else "film_name=$q"
-            val epParams = buildString {
-                if (season != null) append("&season_number=$season")
-                if (episode != null) append("&episode_number=$episode")
+            val userEsc = escapeXml(cred.username.trim())
+            val passEsc = escapeXml(cred.password)
+            val loginXml = """<?xml version="1.0"?><methodCall><methodName>LogIn</methodName><params><param><value><string>$userEsc</string></value></param><param><value><string>$passEsc</string></value></param><param><value><string>en</string></value></param><param><value><string>OEMixyTV v11</string></value></param></params></methodCall>"""
+            val lReq = Request.Builder()
+                .url("https://api.opensubtitles.org/xml-rpc")
+                .post(loginXml.toRequestBody("text/xml".toMediaType()))
+                .header("User-Agent", "OEMixyTV v11")
+                .build()
+            val lBody = client.newCall(lReq).execute().use { r ->
+                val b = r.body?.string().orEmpty()
+                Log.d(TAG, "OpenSubtitles.org LogIn HTTP ${r.code}")
+                if (r.isSuccessful) b else ""
             }
-            val url = "https://api.subdl.com/api/v1/subtitles?api_key=$apiKey&$queryParam$epParams&languages=${targetLang.uppercase()}&subs_per_page=15"
-            val req = Request.Builder().url(url).header("User-Agent", DEFAULT_UA).build()
-            val respPair = client.newCall(req).execute().use { r ->
-                r.code to r.body?.string().orEmpty()
-            }
-            if (respPair.first !in 200..299 || respPair.second.isBlank()) {
-                notes.add("SubDL: خطأ من الخادم (${respPair.first})")
+            val token = Regex("""<name>token</name>\s*<value>\s*<string>([^<]+)</string>""", RegexOption.IGNORE_CASE)
+                .find(lBody)?.groupValues?.getOrNull(1).orEmpty()
+            if (token.isBlank()) {
+                notes.add("OpenSubtitles.org: فشل تسجيل الدخول")
                 return@runCatching
             }
-            val rootJson = JSONObject(respPair.second)
-            if (!rootJson.optBoolean("status", true)) {
-                val msg = rootJson.optString("message", "").ifBlank { "تحقق من مفتاح API Key" }
-                notes.add("SubDL: $msg")
-                return@runCatching
+
+            val iso3 = when (targetLang) {
+                "ar" -> "ara"
+                "fr" -> "fre"
+                else -> "eng"
             }
-            val arr = rootJson.optJSONArray("subtitles") ?: JSONArray()
-            for (i in 0 until arr.length()) {
+            val searchStruct = buildString {
+                append("<struct>")
+                append("<member><name>sublanguageid</name><value><string>$iso3</string></value></member>")
+                if (imdbPair != null) {
+                    val num = imdbPair.first.removePrefix("tt").trimStart('0').ifBlank { imdbPair.first.removePrefix("tt") }
+                    append("<member><name>imdbid</name><value><string>$num</string></value></member>")
+                } else {
+                    append("<member><name>query</name><value><string>${escapeXml(cleanName)}</string></value></member>")
+                }
+                if (season != null) append("<member><name>season</name><value><string>$season</string></value></member>")
+                if (episode != null) append("<member><name>episode</name><value><string>$episode</string></value></member>")
+                append("</struct>")
+            }
+            val sXml = """<?xml version="1.0"?><methodCall><methodName>SearchSubtitles</methodName><params><param><value><string>${escapeXml(token)}</string></value></param><param><value><array><data><value>$searchStruct</value></data></array></value></param></params></methodCall>"""
+            val sReq = Request.Builder()
+                .url("https://api.opensubtitles.org/xml-rpc")
+                .post(sXml.toRequestBody("text/xml".toMediaType()))
+                .header("User-Agent", "OEMixyTV v11")
+                .build()
+            val sBody = client.newCall(sReq).execute().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            val structMatches = Regex("<struct>([\\s\\S]*?)</struct>").findAll(sBody)
+            var idx = 0
+            for (sm in structMatches) {
                 if (out.size >= 10) break
-                val obj = arr.optJSONObject(i) ?: continue
-                val lang = normalizeLang(obj.optString("lang", obj.optString("language", targetLang)))
-                val dlPath = obj.optString("url", "").trim()
-                if (dlPath.isBlank()) continue
-                val dlUrl = if (dlPath.startsWith("http")) dlPath else "https://dl.subdl.com$dlPath"
-                val rel = obj.optString("release_name", obj.optString("name", "")).trim().ifBlank { cleanName }
+                val block = sm.groupValues[1]
+                val dl = xmlMember(block, "SubDownloadLink")
+                if (!dl.startsWith("http")) continue
+                val rel = xmlMember(block, "MovieReleaseName").ifBlank { xmlMember(block, "SubFileName") }.ifBlank { cleanName }
                 out.add(
                     SubtitleCandidate(
-                        id = "subdl_${lang}_${i}_${dlUrl.hashCode()}",
-                        provider = "subdl",
-                        providerDisplay = "SubDL",
-                        langCode = lang,
-                        label = "$rel • ${shortLangName(lang, appLang)}",
-                        remoteUrl = dlUrl,
+                        id = "os_org_${targetLang}_${idx++}_${dl.hashCode()}",
+                        provider = "opensubtitles_org",
+                        providerDisplay = "OpenSubtitles.org",
+                        langCode = targetLang,
+                        label = "$rel • ${shortLangName(targetLang, appLang)}",
+                        remoteUrl = dl,
                         releaseName = rel,
-                        langDisplay = shortLangName(lang, appLang)
+                        langDisplay = shortLangName(targetLang, appLang)
                     )
                 )
             }
-            if (out.isEmpty()) notes.add("SubDL: لا توجد نتائج مطابقة")
-        }.onFailure {
-            notes.add("SubDL: تعذر الاتصال بالخادم")
+            if (out.isEmpty()) notes.add("OpenSubtitles.org: لا توجد نتائج مطابقة")
+        }.onFailure { err ->
+            Log.w(TAG, "OpenSubtitles.org error: ${err.javaClass.simpleName}")
+            notes.add("OpenSubtitles.org: تعذر الاتصال")
         }
         return out
     }
 
-    private fun searchPodnapisi(
+    private fun searchSubsource(
         client: OkHttpClient,
         cleanName: String,
         season: Int?,
         episode: Int?,
         targetLang: String,
         appLang: String,
+        cred: ProviderCredential,
         notes: MutableList<String>
     ): List<SubtitleCandidate> {
         val out = mutableListOf<SubtitleCandidate>()
-        val q = URLEncoder.encode(cleanName, "UTF-8")
         runCatching {
-            val epParams = buildString {
-                if (season != null) append("&sS=$season")
-                if (episode != null) append("&sE=$episode")
+            // Optional login session
+            if (cred.username.isNotBlank() && cred.password.isNotBlank()) {
+                val loginJson = JSONObject().apply {
+                    put("email", cred.username.trim())
+                    put("password", cred.password)
+                }.toString().toRequestBody("application/json".toMediaType())
+                val lReq = Request.Builder()
+                    .url("https://api.subsource.net/api/v1/user/login")
+                    .post(loginJson)
+                    .header("User-Agent", DEFAULT_UA)
+                    .header("Origin", "https://subsource.net")
+                    .header("Referer", "https://subsource.net/")
+                    .build()
+                client.newCall(lReq).execute().use { r ->
+                    Log.d(TAG, "Subsource login HTTP ${r.code}")
+                }
             }
-            val url = "https://www.podnapisi.net/subtitles/search/?keywords=$q&language=$targetLang$epParams&sXML=1"
-            val req = Request.Builder()
-                .url(url)
+
+            val q = URLEncoder.encode(cleanName, "UTF-8")
+            val searchReq = Request.Builder()
+                .url("https://api.subsource.net/api/v1/movies/search?searchType=text&q=$q")
                 .header("User-Agent", DEFAULT_UA)
+                .header("Referer", "https://subsource.net/")
                 .build()
-            val respPair = client.newCall(req).execute().use { r ->
+            val (sCode, sBody) = client.newCall(searchReq).execute().use { r ->
                 r.code to r.body?.string().orEmpty()
             }
-            val xml = respPair.second
-            if (respPair.first !in 200..299 || xml.isBlank()) {
-                notes.add("Podnapisi: تعذر جلب النتائج (${respPair.first})")
+            if (sCode !in 200..299 || sBody.isBlank()) {
+                notes.add("Subsource: HTTP $sCode")
                 return@runCatching
             }
-            val subtitleBlocks = Regex("<subtitle>([\\s\\S]*?)</subtitle>").findAll(xml).toList()
-            for (blk in subtitleBlocks) {
-                if (out.size >= 10) break
-                val inner = blk.groupValues[1]
-                val pid = Regex("<pid>([^<]+)</pid>").find(inner)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                if (pid.isBlank()) continue
-                val relTag = Regex("<release>([^<]+)</release>").find(inner)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                val titleTag = Regex("<title>([^<]+)</title>").find(inner)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-                val rel = relTag.ifBlank { titleTag }.ifBlank { "$cleanName ($pid)" }
-                val dlUrl = "https://www.podnapisi.net/subtitles/$pid/download"
+            val dataArr = JSONObject(sBody).optJSONArray("data") ?: JSONArray()
+            val firstMovie = dataArr.optJSONObject(0) ?: run {
+                notes.add("Subsource: لا توجد نتائج")
+                return@runCatching
+            }
+            val movieId = firstMovie.optString("movieId", firstMovie.optString("id", ""))
+            if (movieId.isBlank()) return@runCatching
+            val langWord = when (targetLang) {
+                "ar" -> "arabic"
+                "fr" -> "french"
+                else -> "english"
+            }
+            val subUrl = buildString {
+                append("https://api.subsource.net/api/v1/subtitles?movieId=${URLEncoder.encode(movieId, "UTF-8")}&language=$langWord")
+                if (season != null) append("&season=$season")
+                if (episode != null) append("&episode=$episode")
+            }
+            val subReq = Request.Builder()
+                .url(subUrl)
+                .header("User-Agent", DEFAULT_UA)
+                .header("Referer", "https://subsource.net/")
+                .build()
+            val (subCode, subBody) = client.newCall(subReq).execute().use { r ->
+                r.code to r.body?.string().orEmpty()
+            }
+            if (subCode !in 200..299 || subBody.isBlank()) {
+                notes.add("Subsource: HTTP $subCode")
+                return@runCatching
+            }
+            val subs = JSONObject(subBody).optJSONArray("data") ?: JSONArray()
+            for (i in 0 until subs.length()) {
+                if (out.size >= 8) break
+                val item = subs.optJSONObject(i) ?: continue
+                val sid = item.optString("subtitleId", item.optString("id", ""))
+                val dlUrl = item.optString("downloadUrl", "").ifBlank {
+                    if (sid.isNotBlank()) "https://api.subsource.net/api/v1/subtitles/$sid/download" else ""
+                }
+                if (dlUrl.isBlank()) continue
+                val rel = item.optString("releaseInfo", item.optString("name", "")).trim().ifBlank { cleanName }
                 out.add(
                     SubtitleCandidate(
-                        id = "podnapisi_${targetLang}_$pid",
-                        provider = "podnapisi",
-                        providerDisplay = "Podnapisi",
+                        id = "subsource_${targetLang}_$sid",
+                        provider = "subsource",
+                        providerDisplay = "Subsource",
                         langCode = targetLang,
                         label = "$rel • ${shortLangName(targetLang, appLang)}",
                         remoteUrl = dlUrl,
@@ -1186,9 +1575,9 @@ object SubtitleManager {
                     )
                 )
             }
-            if (out.isEmpty()) notes.add("Podnapisi: لا توجد نتائج مطابقة")
-        }.onFailure {
-            notes.add("Podnapisi: تعذر الاتصال بالخادم")
+        }.onFailure { err ->
+            Log.w(TAG, "Subsource error: ${err.javaClass.simpleName}")
+            notes.add("Subsource: تعذر الاتصال (قد يتطلب تحدي حماية)")
         }
         return out
     }
@@ -1197,22 +1586,46 @@ object SubtitleManager {
         client: OkHttpClient,
         cleanName: String,
         targetLang: String,
-        appLang: String
+        appLang: String,
+        cred: ProviderCredential,
+        notes: MutableList<String>
     ): List<SubtitleCandidate> {
         val out = mutableListOf<SubtitleCandidate>()
         runCatching {
+            if (cred.username.isNotBlank() && cred.password.isNotBlank()) {
+                val form = FormBody.Builder()
+                    .add("username", cred.username.trim())
+                    .add("password", cred.password)
+                    .build()
+                val lReq = Request.Builder()
+                    .url("https://sub-scene.com/login")
+                    .post(form)
+                    .header("User-Agent", DEFAULT_UA)
+                    .header("Referer", "https://sub-scene.com/")
+                    .build()
+                client.newCall(lReq).execute().use { r -> Log.d(TAG, "Subscene login HTTP ${r.code}") }
+            }
+
             val q = URLEncoder.encode(cleanName, "UTF-8")
             val searchReq = Request.Builder()
-                .url("https://subscene.com/subtitles/searchbytitle?query=$q")
+                .url("https://sub-scene.com/search?query=$q")
                 .header("User-Agent", DEFAULT_UA)
+                .header("Referer", "https://sub-scene.com/")
                 .build()
-            val html = client.newCall(searchReq).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-                ?: return@runCatching
-            val movieHref = Regex("""href="(/subtitles/[^"?#]+)"[^>]*>""").find(html)?.groupValues?.getOrNull(1)
-                ?: return@runCatching
+            val html = client.newCall(searchReq).execute().use { r ->
+                if (r.isSuccessful) r.body?.string() else {
+                    notes.add("Subscene: HTTP ${r.code}")
+                    null
+                }
+            } ?: return@runCatching
+
+            val movieHref = Regex("""href=["'](/subscene/\d+|/subtitles/[^"'?#]+)["']""", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.getOrNull(1) ?: return@runCatching
+            val pageUrl = if (movieHref.startsWith("http")) movieHref else "https://sub-scene.com$movieHref"
             val pageReq = Request.Builder()
-                .url("https://subscene.com$movieHref")
+                .url(pageUrl)
                 .header("User-Agent", DEFAULT_UA)
+                .header("Referer", "https://sub-scene.com/")
                 .build()
             val listHtml = client.newCall(pageReq).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
                 ?: return@runCatching
@@ -1223,15 +1636,18 @@ object SubtitleManager {
                 else -> "english"
             }
             val matches = Regex(
-                """href="(/subtitles/[^"]+/$langWord/\d+)"[^>]*>([\s\S]*?)</a>""",
+                """href=["'](/subtitle/\d+|/subtitles/[^"']+/$langWord/\d+)["'][^>]*>([\s\S]*?)</a>""",
                 RegexOption.IGNORE_CASE
-            ).findAll(listHtml).take(6)
+            ).findAll(listHtml).take(10)
             var idx = 0
             for (m in matches) {
                 val subMatch = m.groupValues[1]
                 val innerText = m.groupValues[2].replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+                if (innerText.contains("arabic", true) && targetLang != "ar") continue
+                if (innerText.contains("french", true) && targetLang != "fr") continue
                 val rel = innerText.replace(Regex("^(Arabic|French|English)\\s+", RegexOption.IGNORE_CASE), "")
                     .ifBlank { cleanName }
+                val fullUrl = if (subMatch.startsWith("http")) subMatch else "https://sub-scene.com$subMatch"
                 out.add(
                     SubtitleCandidate(
                         id = "subscene_${targetLang}_${idx++}",
@@ -1239,23 +1655,128 @@ object SubtitleManager {
                         providerDisplay = "Subscene",
                         langCode = targetLang,
                         label = "$rel • ${shortLangName(targetLang, appLang)}",
-                        remoteUrl = "https://subscene.com$subMatch",
+                        remoteUrl = fullUrl,
                         releaseName = rel,
                         langDisplay = shortLangName(targetLang, appLang)
                     )
                 )
             }
+        }.onFailure { err ->
+            Log.w(TAG, "Subscene error: ${err.javaClass.simpleName}")
+            notes.add("Subscene: تعذر الاتصال")
+        }
+        return out
+    }
+
+    private fun searchAddic7ed(
+        client: OkHttpClient,
+        cleanName: String,
+        season: Int?,
+        episode: Int?,
+        targetLang: String,
+        appLang: String,
+        cred: ProviderCredential,
+        notes: MutableList<String>
+    ): List<SubtitleCandidate> {
+        val out = mutableListOf<SubtitleCandidate>()
+        runCatching {
+            if (cred.username.isNotBlank() && cred.password.isNotBlank()) {
+                val form = FormBody.Builder()
+                    .add("username", cred.username.trim())
+                    .add("password", cred.password)
+                    .add("remember", "true")
+                    .add("Submit", "Log in")
+                    .build()
+                val lReq = Request.Builder()
+                    .url("https://www.addic7ed.com/dologin.php")
+                    .post(form)
+                    .header("User-Agent", DEFAULT_UA)
+                    .header("Referer", "https://www.addic7ed.com/login.php")
+                    .build()
+                client.newCall(lReq).execute().use { r -> Log.d(TAG, "Addic7ed login HTTP ${r.code}") }
+            }
+
+            val epQuery = if (season != null && episode != null) {
+                "$cleanName S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}"
+            } else cleanName
+            val q = URLEncoder.encode(epQuery, "UTF-8")
+            val searchReq = Request.Builder()
+                .url("https://www.addic7ed.com/search.php?search=$q&Submit=Search")
+                .header("User-Agent", DEFAULT_UA)
+                .header("Referer", "https://www.addic7ed.com/")
+                .build()
+            val html = client.newCall(searchReq).execute().use { r ->
+                if (r.isSuccessful) r.body?.string() else {
+                    notes.add("Addic7ed: HTTP ${r.code}")
+                    null
+                }
+            } ?: return@runCatching
+
+            val langName = when (targetLang) {
+                "ar" -> "Arabic"
+                "fr" -> "French"
+                else -> "English"
+            }
+            val dlMatches = Regex("""href=["'](/(?:original|updated)/\d+/\d+)["']""", RegexOption.IGNORE_CASE)
+                .findAll(html).take(8)
+            var idx = 0
+            for (m in dlMatches) {
+                val path = m.groupValues[1]
+                // Narrow context check around link for target language
+                val start = (m.range.first - 400).coerceAtLeast(0)
+                val end = (m.range.last + 200).coerceAtMost(html.length)
+                val snippet = html.substring(start, end)
+                if (!snippet.contains(langName, ignoreCase = true) && snippet.contains("language", ignoreCase = true)) {
+                    continue
+                }
+                val rel = "$epQuery #${idx + 1}"
+                out.add(
+                    SubtitleCandidate(
+                        id = "addic7ed_${targetLang}_${idx++}",
+                        provider = "addic7ed",
+                        providerDisplay = "Addic7ed",
+                        langCode = targetLang,
+                        label = "$rel • ${shortLangName(targetLang, appLang)}",
+                        remoteUrl = "https://www.addic7ed.com$path",
+                        releaseName = rel,
+                        langDisplay = shortLangName(targetLang, appLang)
+                    )
+                )
+            }
+            if (out.isEmpty()) notes.add("Addic7ed: لا توجد نتائج مطابقة")
+        }.onFailure { err ->
+            Log.w(TAG, "Addic7ed error: ${err.javaClass.simpleName}")
+            notes.add("Addic7ed: تعذر الاتصال")
         }
         return out
     }
 
     private fun extractSubsceneDownloadUrl(client: OkHttpClient, pageUrl: String): String? {
         return runCatching {
-            val req = Request.Builder().url(pageUrl).header("User-Agent", DEFAULT_UA).build()
+            val req = Request.Builder()
+                .url(pageUrl)
+                .header("User-Agent", DEFAULT_UA)
+                .header("Referer", "https://sub-scene.com/")
+                .build()
             val html = client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null } ?: return null
-            val dlPath = Regex("""href="(/subtitles/download[^"]+)"[^>]*>""", RegexOption.IGNORE_CASE)
+            val dlPath = Regex("""href=["'](/subtitles/download[^"']+|/download/\d+[^"']*)["']""", RegexOption.IGNORE_CASE)
                 .find(html)?.groupValues?.getOrNull(1) ?: return null
-            "https://subscene.com$dlPath"
+            if (dlPath.startsWith("http")) dlPath else "https://sub-scene.com$dlPath"
         }.getOrNull()
+    }
+
+    private fun escapeXml(s: String): String {
+        return s.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+    }
+
+    private fun xmlMember(structBlock: String, name: String): String {
+        val m = Regex(
+            """<name>${Regex.escape(name)}</name>\s*<value>\s*(?:<string>)?([^<]*)(?:</string>)?\s*</value>""",
+            RegexOption.IGNORE_CASE
+        ).find(structBlock)
+        return m?.groupValues?.getOrNull(1)?.trim().orEmpty()
     }
 }

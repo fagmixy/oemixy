@@ -58,14 +58,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 class MainActivity : AppCompatActivity() {
 
@@ -138,20 +134,6 @@ class MainActivity : AppCompatActivity() {
                 notifyJsStatus(msg)
             }
         }
-    }
-
-    private val trustAllSslFactory by lazy {
-        val trustAll = arrayOf<TrustManager>(
-            @SuppressLint("CustomX509TrustManager")
-            object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            }
-        )
-        SSLContext.getInstance("TLS").apply {
-            init(null, trustAll, SecureRandom())
-        }.socketFactory
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -246,10 +228,10 @@ class MainActivity : AppCompatActivity() {
                             val overrideFile = updateManager.getOverriddenAssetFile(cleanRel)
                             val stream = runCatching {
                                 (if (overrideFile != null) {
-                                    AssetVault.openDecryptedStreamStrict(overrideFile.readBytes())
+                                    openFileOrDecryptStream(overrideFile)
                                 } else {
                                     null
-                                }) ?: AssetVault.openAssetDecryptedStreamStrict(assets, cleanRel)
+                                }) ?: openAssetOrDecryptStream(cleanRel)
                             }.getOrNull()
                             if (stream != null) {
                                 return WebResourceResponse(
@@ -264,7 +246,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     if (reqUrl.startsWith("file:///android_asset/index.html")) {
-                        val stream = AssetVault.openAssetDecryptedStreamStrict(assets, "index.html")
+                        val stream = openAssetOrDecryptStream("index.html")
                             ?: """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>body{background:#020306;color:#f5b942;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px}</style></head><body><div><h2>تعذر فك تشفير واجهة OEMixy</h2><p style="color:#cbd5e1">تأكد من تطابق مفتاح التشفير OE_KEY أثناء بناء النسخة</p></div></body></html>"""
                                 .byteInputStream(Charsets.UTF_8)
                         return WebResourceResponse(
@@ -279,8 +261,8 @@ class MainActivity : AppCompatActivity() {
                     if (reqUrl.contains("/oemixy_ota/index.html")) {
                         val localHtml = updateManager.getLocalEntryFile()
                         val stream = (if (localHtml.exists()) {
-                            runCatching { AssetVault.openDecryptedStreamStrict(localHtml.readBytes()) }.getOrNull()
-                        } else null) ?: AssetVault.openAssetDecryptedStreamStrict(assets, "index.html")
+                            runCatching { openFileOrDecryptStream(localHtml) }.getOrNull()
+                        } else null) ?: openAssetOrDecryptStream("index.html")
                         if (stream != null) {
                             return WebResourceResponse(
                                 "text/html",
@@ -384,6 +366,7 @@ class MainActivity : AppCompatActivity() {
                     applyUiFontScaleToWeb(uiFontScale)
                     applyPlayerModeToWeb(playerMode)
                     syncSubtitlePrefsToWeb()
+                    syncPlayerAppearancePrefsToWeb()
 
                     if (!initialUpdateChecked) {
                         initialUpdateChecked = true
@@ -628,9 +611,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openFileOrDecryptStream(file: File): InputStream? {
+        return runCatching {
+            val head = ByteArray(8)
+            val n = FileInputStream(file).use { it.read(head) }
+            val isEnc = n == 8 && String(head, Charsets.US_ASCII) == "OEMXENC1"
+            if (isEnc) {
+                AssetVault.openDecryptedStreamStrict(file.readBytes())
+            } else {
+                FileInputStream(file)
+            }
+        }.getOrNull()
+    }
+
+    private fun openAssetOrDecryptStream(relPath: String): InputStream? {
+        return runCatching {
+            val head = ByteArray(8)
+            val n = assets.open(relPath).use { it.read(head) }
+            val isEnc = n == 8 && String(head, Charsets.US_ASCII) == "OEMXENC1"
+            if (isEnc) {
+                AssetVault.openAssetDecryptedStreamStrict(assets, relPath)
+            } else {
+                assets.open(relPath)
+            }
+        }.getOrNull()
+    }
+
     private fun reloadEntryPage(cacheBustVersion: Int? = null) {
         runOnUiThread {
-            webView.clearCache(true)
             loadEntryPage(cacheBustVersion)
         }
     }
@@ -742,6 +750,23 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             webView.evaluateJavascript(
                 "if (window.onAndroidSubtitlePrefs) window.onAndroidSubtitlePrefs(${JSONObject.quote(styleJson)}, ${JSONObject.quote(credsJson)});",
+                null
+            )
+        }
+    }
+
+    private fun syncPlayerAppearancePrefsToWeb() {
+        val p = getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE)
+        val obj = JSONObject().apply {
+            put("showClock24h", p.getBoolean("player_show_clock_24h", true))
+            put("showMovieTime", p.getBoolean("player_show_movie_time", true))
+            put("bgAlpha", p.getInt("player_ui_bg_alpha", 86).coerceIn(45, 96))
+            put("panelTheme", p.getString("player_ui_theme_mode", "dark") ?: "dark")
+            put("subFontScalePct", p.getInt("player_sub_font_scale_pct", 100).coerceIn(95, 145))
+        }.toString()
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "if (window.onAndroidPlayerAppearancePrefs) window.onAndroidPlayerAppearancePrefs(${JSONObject.quote(obj)});",
                 null
             )
         }
@@ -1009,10 +1034,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (useWebView && postBody == null) {
+            val recentlySolved = isHostSolvedRecently(urlStr)
             val html = solveInWebView(
                 urlStr,
                 customHeaders,
-                interactiveOnChallenge = true,
+                interactiveOnChallenge = !recentlySolved,
                 waitSelector = waitSelector,
                 autoSubmitView = autoSubmitView
             )
@@ -1037,10 +1063,6 @@ class MainActivity : AppCompatActivity() {
             while (redirects <= 5) {
                 val url = URL(currentUrl)
                 conn = (url.openConnection() as HttpURLConnection).apply {
-                    if (this is HttpsURLConnection) {
-                        sslSocketFactory = trustAllSslFactory
-                        setHostnameVerifier { _, _ -> true }
-                    }
                     instanceFollowRedirects = false
                     connectTimeout = timeoutMs
                     readTimeout = timeoutMs
@@ -1325,8 +1347,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(okLongPressRunnable)
+        mainHandler.removeCallbacksAndMessages(null)
         activeCfPollJob?.cancel()
+        activeCfPollJob = null
+        activeCfDeferred?.cancel()
+        activeCfDeferred = null
+        if (::challengeWebView.isInitialized) {
+            runCatching {
+                (challengeWebView.parent as? ViewGroup)?.removeView(challengeWebView)
+                challengeWebView.stopLoading()
+                challengeWebView.destroy()
+            }
+        }
+        if (::webView.isInitialized) {
+            runCatching {
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.stopLoading()
+                webView.destroy()
+            }
+        }
         super.onDestroy()
     }
 
@@ -1694,8 +1733,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setPlayerAppearancePrefs(json: String) {
+            runCatching {
+                val o = JSONObject(json)
+                val themeMode = o.optString("panelTheme", "dark").takeIf { it in listOf("dark", "slate", "glass") } ?: "dark"
+                getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE).edit()
+                    .putBoolean("player_show_clock_24h", o.optBoolean("showClock24h", true))
+                    .putBoolean("player_show_movie_time", o.optBoolean("showMovieTime", true))
+                    .putInt("player_ui_bg_alpha", o.optInt("bgAlpha", 86).coerceIn(45, 96))
+                    .putString("player_ui_theme_mode", themeMode)
+                    .putInt("player_sub_font_scale_pct", o.optInt("subFontScalePct", 100).coerceIn(95, 145))
+                    .apply()
+            }
+        }
+
+        @JavascriptInterface
         fun getAppVersion(): String {
-            return "v${updateManager.getEffectiveVersion()}.${BuildConfig.VERSION_NAME.substringAfter('.', "0")}"
+            return "v${BuildConfig.VERSION_NAME}"
         }
 
         @JavascriptInterface

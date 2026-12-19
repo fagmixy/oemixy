@@ -1,7 +1,8 @@
 {
   "app": "OEMixy",
-  "version": 11,
-  "sourcesVersion": 11,
+  "version": 12,
+  "versionName": "11.1",
+  "sourcesVersion": 12,
   "files": [
     "index.html",
     "oemixy-mark.png",

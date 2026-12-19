@@ -293,35 +293,62 @@ test('Upgraded subtitles, player quality, TV Grid, 3D mode, story zoom, and D-Pa
   assert.ok(mainKt.includes('FLAG_SHOW_WALLPAPER'));
   assert.ok(mainKt.includes('"grid"'));
 
-  // SubtitleManager search candidates, per-media memory, offset, 16-64sp, 1-100%
+  // SubtitleManager search candidates, per-media memory, offset, 16-64sp, 6 providers, auto-translate
   assert.ok(subMgrKt.includes('data class SubtitleCandidate'));
   assert.ok(subMgrKt.includes('fun searchSubtitlesForPlayer'));
   assert.ok(subMgrKt.includes('fun getSubtitleOffset'));
   assert.ok(subMgrKt.includes('fun saveRememberedSubtitle'));
+  assert.ok(subMgrKt.includes('fun autoTranslateToArabic'));
+  assert.ok(subMgrKt.includes('class BatchFreeSubtitleTranslator'));
+  assert.ok(subMgrKt.includes('class GeminiSubtitleTranslator'));
   assert.ok(subMgrKt.includes('64f'));
   assert.ok(overlayKt.includes('64f'));
+  assert.ok(overlayKt.includes('cachedFillLayout'));
+  assert.ok(overlayKt.includes('cachedStrokeLayout'));
+  assert.ok(html.includes('grid-template-columns: repeat(6, minmax(0, 1fr))'));
+  assert.ok(html.includes('subsource'));
+  assert.ok(html.includes('subscene'));
+  assert.ok(html.includes('addic7ed'));
+  assert.ok(html.includes('opensubtitles_org'));
+  assert.ok(html.includes('opensubtitles_com'));
+  assert.ok(html.includes('setPlayerAppearancePrefs'));
 
-  // PlayerActivity quick sub toggle, subtitle picker (Appliquer/Annuler), real quality dialog
-  assert.ok(playerKt.includes('btnQuickSubToggle'));
+  // Minimalist icon-only player UI, 10s auto-hide, EXO picker, subtitle picker (Appliquer/Annuler), real quality dialog
+  assert.ok(playerKt.includes('AUTO_HIDE_DELAY_MS = 10_000L'));
+  assert.ok(playerKt.includes('showPlayerModePickerDialog'));
   assert.ok(playerKt.includes('subtitlePickerOverlay'));
   assert.ok(playerKt.includes('Appliquer'));
   assert.ok(playerKt.includes('Annuler'));
   assert.ok(playerKt.includes('applyQualityPresetToBuilder'));
   assert.ok(playerKt.includes('findBestMatchingServerForPreset'));
+  assert.ok(playerKt.includes('strictStreamClient'));
+  assert.ok(playerKt.includes('legacyFallbackStreamClient'));
 
-  // MX-like layout, clock & movie time HUD, ar/fr/en strings, dark modal lists (no AlertDialog), safe external player
+  // Clock & movie time HUD, ar/fr/en strings, dark modal lists (no AlertDialog), safe external player
   assert.ok(playerKt.includes('hudClockText'));
   assert.ok(playerKt.includes('hudMovieTimeText'));
   assert.ok(playerKt.includes('fontFeatureSettings = "tnum"'));
-  assert.ok(playerKt.includes('playerSettingsOverlay'));
   assert.ok(playerKt.includes('optionListOverlay'));
   assert.ok(playerKt.includes('object PlayerStrings'));
   assert.equal(playerKt.includes('AlertDialog'), false);
   assert.ok(playerKt.includes('override fun onResume()'));
 
+  // Strict TLS in UpdateManager, MainActivity, and SubtitleManager + Keystore credential store
+  const updateKt = fs.readFileSync('app/src/main/java/com/oemixy/app/UpdateManager.kt', 'utf8');
+  assert.equal(updateKt.includes('trustAllSslFactory'), false);
+  assert.equal(mainKt.includes('trustAllSslFactory'), false);
+  assert.equal(subMgrKt.includes('trustAllSslFactory'), false);
+  assert.ok(fs.existsSync('app/src/main/java/com/oemixy/app/SecureCredentialStore.kt'));
+
+  // Version v11.1 (code 12) synced across Gradle, manifest, and index.html
   const gradle = fs.readFileSync('app/build.gradle.kts', 'utf8');
-  assert.ok(gradle.includes('val appVersionCode = 11'));
-  assert.ok(gradle.includes('val appVersionName = "11.0"'));
+  const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+  assert.ok(gradle.includes('val appVersionCode = 12'));
+  assert.ok(gradle.includes('val appVersionName = "11.1"'));
+  assert.equal(manifest.version, 12);
+  assert.equal(manifest.versionName, '11.1');
+  assert.equal(manifest.sourcesVersion, 12);
+  assert.ok(html.includes('v11.1'));
 });
 
 
